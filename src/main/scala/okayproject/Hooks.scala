@@ -10,6 +10,7 @@ import java.nio.file.{Files, Path, Paths, StandardOpenOption}
 object Hooks:
   val Agent = "claude"
   private val NudgeEvery = 10
+  private val NudgeMark = "okay: asked for a context rewrite"
 
   def run(p: Cli.Parsed, cwd: Path): Unit =
     val name = p.positional.drop(1).headOption.getOrElse("")
@@ -51,7 +52,13 @@ object Hooks:
 
     private def state(): State = Journal.loadState(root).fold(e => throw new Cli.CliError(e), identity)
 
+    /** Commits `.okay-project/` unless `OKAY_NO_COMMIT=1`; never fails the hook. */
+    def commit(message: String): Unit =
+      if !Option(System.getenv("OKAY_NO_COMMIT")).contains("1") then
+        Git.commitHistory(root, message).left.foreach(e => Console.err.println(s"okay hook: commit skipped: $e"))
+
     def sessionStart(): String =
+      commit(s"okay: project history before session $sid")
       val before = state()
       if !before.sessions.contains(sid) then cli("session", "start", Agent, "--id", sid)
       if !before.docs.contains(sid) then
@@ -131,11 +138,14 @@ object Hooks:
             val since = events.filter(_.seq > start.seq)
             val lastContext = since.filter(isContext).lastOption.map(_.seq).getOrElse(start.seq)
             val pending = since.filter(e => e.seq > lastContext && !isOwn(e) && !isContext(e))
-            val lastNudge = readNudge()
+            val lastNudge = since.filter(e =>
+              e.tpe == "doc.append" && e.data.strField("doc").contains(sid) &&
+                e.data.strField("text").exists(_.startsWith(NudgeMark))
+            ).lastOption.map(_.seq)
             val due = pending.nonEmpty && lastNudge.forall(n => pending.count(_.seq > n) >= NudgeEvery)
             if !due then None
             else
-              writeNudge(events.last.seq)
+              cli("chat", "append", sid, "--", s"$NudgeMark (${pending.size} events since the last context update)")
               val reason =
                 s"okay-project: this session added ${pending.size} event(s) to the project history " +
                   "but the context does not reflect them yet. Rewrite it so it is true now " +
@@ -148,18 +158,10 @@ object Hooks:
         val reason = payload.strField("reason").getOrElse("ended")
         cli("session", "end", sid, "--summary", s"session ended ($reason)")
       cli("snapshot", "capture")
+      commit(s"okay: session $sid")
 
     def prompt(): Unit =
       payload.strField("prompt").filter(_.trim.nonEmpty).foreach { text =>
         if state().docs.get(sid).exists(_.kind == "chat") then
           cli("chat", "append", sid, "--", s"**user** ${Time.nowIso()}\n\n${text.trim}")
       }
-
-    private def nudgeFile: Path = root.resolve(s"${Journal.DirName}/.hook-state/$sid.nudge")
-
-    private def readNudge(): Option[Long] =
-      if Files.exists(nudgeFile) then new String(Files.readAllBytes(nudgeFile), UTF_8).trim.toLongOption else None
-
-    private def writeNudge(seq: Long): Unit =
-      Files.createDirectories(nudgeFile.getParent)
-      Files.write(nudgeFile, seq.toString.getBytes(UTF_8))

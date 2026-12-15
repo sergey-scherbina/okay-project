@@ -57,7 +57,8 @@ object Cli:
     "next",
     "reason",
     "bin",
-    "event"
+    "event",
+    "message"
   )
 
   def parseArgs(args: Vector[String]): Either[String, Parsed] =
@@ -181,6 +182,7 @@ object Cli:
       case Some("install")  => Install.run(p, cwd)
       case Some("hook")     => Hooks.run(p, cwd)
       case Some("mcp")      => Mcp.serve(cwd)
+      case Some("commit")   => cmdCommit(p, cwd)
       case Some(other) => throw new CliError(s"unknown command '$other' (try 'okay help')")
 
   // ---------------------------------------------------------------- commands
@@ -430,6 +432,20 @@ object Cli:
     val data = J.Obj(Vector("task" -> J.str(id)) ++ p.value("reason").map(r => "reason" -> J.str(r)))
     val event = checkedAppend(root, p, "task.release", data)
     println(s"released task $id  (${event.id})")
+
+  // ------------------------------------------------------------------ git
+
+  /** Commits the project state (`.okay-project/`) to git, and nothing else. */
+  private def cmdCommit(p: Parsed, cwd: Path): Unit =
+    val root = project(p, cwd)
+    val journal = loadJournal(root)
+    val message = p.value("message").getOrElse {
+      s"okay: project history (${journal.events.size} events, head ${journal.head.map(_.id).getOrElse("-")})"
+    }
+    Git.commitHistory(root, message) match
+      case Right(Some(hash)) => println(s"committed ${Journal.DirName}  $hash")
+      case Right(None)       => println(s"nothing to commit in ${Journal.DirName}")
+      case Left(error)       => throw new CliError(s"commit: $error")
 
   // ------------------------------------------------------------- fact store
 
@@ -1370,6 +1386,7 @@ object Cli:
       |                                         wire okay into this project for agents
       |  hook session-start|stop|session-end   Claude Code hook entry points (stdin JSON)
       |  mcp                                    MCP server over stdio
+      |  commit [--message M]                   commit .okay-project/ (only) to git
       |
       |  session start <agent> [--id ID] [--task T]
       |  session end <id> [--summary TEXT]

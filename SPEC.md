@@ -45,8 +45,8 @@ you need them.
 <project root>/
   .okay-project/
     journal.jsonl     append-only event log   (source of truth)
-    journal.lock      transient lock during appends
-    snapshot.json     state cache at a journal prefix (derived, disposable)
+    journal.lock      transient lock during appends (not committed)
+    snapshot.json     state cache at a journal prefix (derived, committed)
     backlog.md        markdown documents (views of the history)
     sprint.md
     issues/
@@ -60,10 +60,14 @@ you need them.
     bin/
       okay            launcher (committed): global okay, else okay-local
       okay-local      project-local binary (not committed)
-    .hook-state/      transient hook bookkeeping (not committed)
   .claude/            written by `okay install`: skills, hooks (settings.json)
   .mcp.json           written by `okay install`: the `okay` MCP server
 ```
+
+**Everything under `.okay-project/` is project state and is committed to git**,
+except `journal.lock` (a mutex that exists only during an append) and
+`bin/okay-local` (the tool, not state). `okay commit` commits `.okay-project/`
+and nothing else; the session hooks call it (see Agent integration).
 
 The root is found by walking up from the current directory until
 `.okay-project/journal.jsonl` exists. `--root DIR` overrides the search.
@@ -420,6 +424,7 @@ okay watch [--interval MS] [--once]
 okay install [--root DIR] [--bin PATH] [--global] [--plugins] [--log-prompts] [--no-hooks] [--no-mcp]
 okay hook session-start|stop|session-end|prompt     (stdin: the hook's JSON)
 okay mcp                                            (MCP over stdio)
+okay commit [--message M]                           (commit .okay-project/ only)
 ```
 
 `--agent` defaults to the actor.
@@ -477,11 +482,20 @@ journal read-only and do not append.
     of the harness session id>` (once), opens the chat of the same id, writes
     `OKAY_SESSION`/`OKAY_ACTOR` to `$CLAUDE_ENV_FILE`, and prints a briefing:
     context, sprint, claims, facts, open bugs.
+  - `session-start` first commits any `.okay-project/` changes left by an
+    earlier session that ended without its hook.
   - `stop` runs `doc sync`; when the session has events after its last context
     update (ignoring its own session and chat events) it returns
     `{"decision":"block"}` asking for a context rewrite, at most once per 10
-    such events (`.hook-state/<session>.nudge`); never when `stop_hook_active`.
-  - `session-end` records `session.end` and captures the snapshot.
+    such events. The request itself is appended to the session chat
+    (`okay: asked for a context rewrite ...`), so the hook keeps no state outside
+    the journal. Never when `stop_hook_active`.
+  - `session-end` records `session.end`, captures the snapshot and commits
+    `.okay-project/`.
+  - Commits use `git commit -- .okay-project`: other staged work is left alone;
+    nothing is committed during a merge, rebase, cherry-pick or revert; a
+    refusing pre-commit hook leaves the index as it was. `OKAY_NO_COMMIT=1`
+    turns hook commits off. Nothing is pushed.
   - `prompt` appends the user's prompt to the session chat with `doc.append`.
   - A hook outside a project does nothing; a hook error goes to stderr with
     exit code 0.

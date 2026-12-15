@@ -117,6 +117,8 @@ Any new event type is a new line; old lines are never changed.
   opens its chat log and briefs the agent (context, sprint, claims, facts, bugs);
   Stop imports edited markdown and asks once for a context rewrite when the
   history moved on; SessionEnd closes the session;
+- all project state committed: `.okay-project/` (journal, documents, chat logs,
+  snapshot) goes into git via `okay commit`, which the session hooks run;
 - an MCP server (`okay mcp`, in `.mcp.json`) with the same operations as tools;
 - a short protocol block in `AGENTS.md`.
 

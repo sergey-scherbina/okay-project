@@ -101,12 +101,14 @@ object Install:
 
   private def writeIgnore(root: Path): Unit =
     val file = root.resolve(s"${Journal.DirName}/.gitignore")
-    val wanted = Vector("bin/okay-local", "journal.lock", "snapshot.json", ".hook-state/")
+    // Everything else under .okay-project/ is project state and is committed.
+    val wanted = Vector("bin/okay-local", "journal.lock")
+    val retired = Set("snapshot.json", ".hook-state/")
     val existing = if Files.exists(file) then readText(file).split("\n").toVector else Vector.empty
-    val missing = wanted.filterNot(existing.contains)
-    if missing.nonEmpty then
-      val base = existing.filter(_.nonEmpty)
-      Files.write(file, ((base ++ missing).mkString("\n") + "\n").getBytes(UTF_8))
+    val kept = existing.filter(line => line.nonEmpty && !retired(line))
+    val lines = kept ++ wanted.filterNot(kept.contains)
+    if lines != existing.filter(_.nonEmpty) || !Files.exists(file) then
+      Files.write(file, (lines.mkString("\n") + "\n").getBytes(UTF_8))
 
   def writeSkills(dir: Path): Unit =
     Skills.files.foreach { case (relative, text) =>
@@ -237,6 +239,8 @@ object Install:
        |  for the raw log, `okay doc new bug|issue ...` for findings.
        |- Finish: `okay task close`, `okay doc close`, then rewrite the context with
        |  `okay context set --file <path>`.
+       |- All of `.okay-project/` is project state and is committed (`okay commit`;
+       |  the session hooks do it at start and end).
        |- Never edit `.okay-project/journal.jsonl` by hand.""".stripMargin + pluginLine + BlockEnd
 
   /** Writes or replaces the okay block in AGENTS.md (or CLAUDE.md). */

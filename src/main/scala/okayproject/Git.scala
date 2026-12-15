@@ -55,6 +55,34 @@ object Git:
     val args = List("worktree", "remove") ++ (if force then List("--force") else Nil) ++ List(path.toString)
     exec(repo, args*)
 
+  private val inProgress =
+    Vector("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "sequencer")
+
+  /** Commits `.okay-project/` and nothing else. `Right(None)` when there is
+    * nothing to commit; a failure (not a repo, a merge in progress, a refusing
+    * pre-commit hook) leaves the index as it was.
+    */
+  def commitHistory(root: Path, message: String): Either[String, Option[String]] =
+    val dir = Journal.DirName
+    if !exec(root, "rev-parse", "--git-dir").ok then Left("not a git repository")
+    else
+      val busy = inProgress.find { marker =>
+        val p = exec(root, "rev-parse", "--git-path", marker)
+        p.ok && Files.exists(root.resolve(p.out))
+      }
+      busy match
+        case Some(marker) => Left(s"git is in the middle of an operation ($marker); not committing")
+        case None =>
+          val add = exec(root, "add", "-A", "--", dir)
+          if !add.ok then Left(add.out)
+          else if exec(root, "diff", "--cached", "--quiet", "--", dir).ok then Right(None)
+          else
+            val commit = exec(root, "commit", "-q", "-m", message, "--", dir)
+            if commit.ok then Right(Some(exec(root, "rev-parse", "--short", "HEAD").out))
+            else
+              exec(root, "reset", "-q", "--", dir)
+              Left(commit.out)
+
   private def readAll(in: InputStream): String =
     val buffer = new java.io.ByteArrayOutputStream
     val chunk = new Array[Byte](8192)

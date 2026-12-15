@@ -277,6 +277,17 @@ claims; `okay state` is the only fact store (rozum's `state.*` and the
 `okay-state` MCP are retired); a spec-dev spec is a `spec`
 document.
 
+## Git
+
+Everything under `.okay-project/` is project state and belongs in git (only
+`journal.lock` and `bin/okay-local` are ignored). The session hooks commit it at
+session start (leftovers) and end; commit it yourself at any point with:
+
+```bash
+okay commit                      # commits .okay-project/ and nothing else
+okay commit --message "..."
+```
+
 ## Rules
 
 - Only append through `okay` (CLI, launcher or MCP). If none is available, read

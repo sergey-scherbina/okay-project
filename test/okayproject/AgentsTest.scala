@@ -102,3 +102,26 @@ class AgentsTest extends munit.FunSuite:
     hook.sessionEnd()
     assert(!Journal.loadState(root).toOption.get.sessions("cc-abcdef12").active)
   }
+
+  test("commit takes .okay-project only and leaves other staged work alone") {
+    val root = Files.createTempDirectory("okay-commit")
+    def git(args: String*) = Git.exec(root, (Seq("-c", "user.email=t@t", "-c", "user.name=t") ++ args)*)
+    assert(git("init", "-q").ok)
+    assertEquals(Cli.capture(Vector("init", "--root", root.toString), root)._1, 0)
+    assertEquals(okay(root, "install")._1, 0)
+    Files.write(root.resolve("work.txt"), "wip".getBytes(UTF_8))
+    assert(git("add", "work.txt").ok)
+    assert(git("commit", "-q", "--allow-empty", "-m", "base").ok)
+    Files.write(root.resolve("other.txt"), "sibling".getBytes(UTF_8))
+    assert(git("add", "other.txt").ok)
+    assertEquals(okay(root, "snapshot", "capture")._1, 0)
+    val done = okay(root, "commit", "--message", "history")
+    assertEquals(done._1, 0, done._3)
+    val files = git("show", "--name-only", "--format=", "HEAD").out.split("\n").toSet
+    assert(files.contains(".okay-project/journal.jsonl"), files.toString)
+    assert(files.contains(".okay-project/snapshot.json"), files.toString)
+    assert(!files.contains("other.txt"))
+    assert(git("diff", "--cached", "--name-only").out.contains("other.txt"))
+    assert(okay(root, "commit")._2.contains("nothing to commit"))
+  }
+
