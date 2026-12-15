@@ -1,0 +1,579 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://okay-project.dev/schema/journal.schema.json",
+  "title": "okay-project journal event",
+  "description": "One event line of .okay-project/journal.jsonl.",
+  "type": "object",
+  "required": [
+    "seq",
+    "ts",
+    "actor",
+    "type",
+    "data",
+    "prev"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "seq": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "ts": {
+      "type": "string",
+      "description": "UTC time, ISO-8601 with second precision"
+    },
+    "actor": {
+      "type": "string"
+    },
+    "type": {
+      "enum": [
+        "project.init",
+        "project.rename",
+        "repo.add",
+        "repo.remove",
+        "worktree.add",
+        "worktree.retarget",
+        "worktree.remove",
+        "task.open",
+        "task.close",
+        "session.start",
+        "session.end",
+        "note.add",
+        "doc.put",
+        "doc.close",
+        "doc.reopen",
+        "doc.archive"
+      ]
+    },
+    "data": {
+      "type": "object"
+    },
+    "prev": {
+      "type": "string",
+      "description": "SHA-256 of the previous raw line, empty for the first event"
+    }
+  },
+  "oneOf": [
+    {
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "const": "project.init"
+        },
+        "data": {
+          "$ref": "#/$defs/project.init"
+        }
+      }
+    },
+    {
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "const": "project.rename"
+        },
+        "data": {
+          "$ref": "#/$defs/project.rename"
+        }
+      }
+    },
+    {
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "const": "repo.add"
+        },
+        "data": {
+          "$ref": "#/$defs/repo.add"
+        }
+      }
+    },
+    {
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "const": "repo.remove"
+        },
+        "data": {
+          "$ref": "#/$defs/repo.remove"
+        }
+      }
+    },
+    {
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "const": "worktree.add"
+        },
+        "data": {
+          "$ref": "#/$defs/worktree.add"
+        }
+      }
+    },
+    {
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "const": "worktree.retarget"
+        },
+        "data": {
+          "$ref": "#/$defs/worktree.retarget"
+        }
+      }
+    },
+    {
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "const": "worktree.remove"
+        },
+        "data": {
+          "$ref": "#/$defs/worktree.remove"
+        }
+      }
+    },
+    {
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "const": "task.open"
+        },
+        "data": {
+          "$ref": "#/$defs/task.open"
+        }
+      }
+    },
+    {
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "const": "task.close"
+        },
+        "data": {
+          "$ref": "#/$defs/task.close"
+        }
+      }
+    },
+    {
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "const": "session.start"
+        },
+        "data": {
+          "$ref": "#/$defs/session.start"
+        }
+      }
+    },
+    {
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "const": "session.end"
+        },
+        "data": {
+          "$ref": "#/$defs/session.end"
+        }
+      }
+    },
+    {
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "const": "note.add"
+        },
+        "data": {
+          "$ref": "#/$defs/note.add"
+        }
+      }
+    },
+    {
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "const": "doc.put"
+        },
+        "data": {
+          "$ref": "#/$defs/doc.put"
+        }
+      }
+    },
+    {
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "const": "doc.close"
+        },
+        "data": {
+          "$ref": "#/$defs/doc.close"
+        }
+      }
+    },
+    {
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "const": "doc.reopen"
+        },
+        "data": {
+          "$ref": "#/$defs/doc.reopen"
+        }
+      }
+    },
+    {
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "const": "doc.archive"
+        },
+        "data": {
+          "$ref": "#/$defs/doc.archive"
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "project.init": {
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "project.rename": {
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "repo.add": {
+      "type": "object",
+      "required": [
+        "repo",
+        "path"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "repo": {
+          "type": "string",
+          "minLength": 1
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "enum": [
+            "git",
+            "dir"
+          ]
+        },
+        "url": {
+          "type": "string"
+        },
+        "defaultBranch": {
+          "type": "string"
+        }
+      }
+    },
+    "repo.remove": {
+      "type": "object",
+      "required": [
+        "repo"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "repo": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "worktree.add": {
+      "type": "object",
+      "required": [
+        "worktree",
+        "repo",
+        "path",
+        "branch"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "worktree": {
+          "type": "string",
+          "minLength": 1
+        },
+        "repo": {
+          "type": "string",
+          "minLength": 1
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "branch": {
+          "type": "string",
+          "minLength": 1
+        },
+        "purpose": {
+          "type": "string"
+        }
+      }
+    },
+    "worktree.retarget": {
+      "type": "object",
+      "required": [
+        "worktree",
+        "branch"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "worktree": {
+          "type": "string",
+          "minLength": 1
+        },
+        "branch": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "worktree.remove": {
+      "type": "object",
+      "required": [
+        "worktree"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "worktree": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "task.open": {
+      "type": "object",
+      "required": [
+        "task",
+        "title"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "task": {
+          "type": "string",
+          "minLength": 1
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "worktree": {
+          "type": "string",
+          "minLength": 1
+        },
+        "parent": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "task.close": {
+      "type": "object",
+      "required": [
+        "task"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "task": {
+          "type": "string",
+          "minLength": 1
+        },
+        "outcome": {
+          "type": "string"
+        }
+      }
+    },
+    "session.start": {
+      "type": "object",
+      "required": [
+        "session",
+        "agent"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "session": {
+          "type": "string",
+          "minLength": 1
+        },
+        "agent": {
+          "type": "string",
+          "minLength": 1
+        },
+        "task": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "session.end": {
+      "type": "object",
+      "required": [
+        "session"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "session": {
+          "type": "string",
+          "minLength": 1
+        },
+        "summary": {
+          "type": "string"
+        }
+      }
+    },
+    "note.add": {
+      "type": "object",
+      "required": [
+        "note",
+        "text"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "note": {
+          "type": "string",
+          "minLength": 1
+        },
+        "text": {
+          "type": "string"
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "scope": {
+          "type": "string"
+        }
+      }
+    },
+    "doc.put": {
+      "type": "object",
+      "required": [
+        "doc"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "doc": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "enum": [
+            "issue",
+            "spec",
+            "backlog",
+            "sprint",
+            "context",
+            "chat"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "body": {
+          "type": "string"
+        }
+      }
+    },
+    "doc.close": {
+      "type": "object",
+      "required": [
+        "doc"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "doc": {
+          "type": "string",
+          "minLength": 1
+        },
+        "outcome": {
+          "type": "string"
+        }
+      }
+    },
+    "doc.reopen": {
+      "type": "object",
+      "required": [
+        "doc"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "doc": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "doc.archive": {
+      "type": "object",
+      "required": [
+        "doc"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "doc": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  }
+}
