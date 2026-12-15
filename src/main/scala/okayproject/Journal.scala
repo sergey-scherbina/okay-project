@@ -74,7 +74,7 @@ object Journal:
         Right(text.split("\n", -1).toVector.filter(_.nonEmpty))
       catch case e: Exception => Left(s"cannot read journal: ${e.getMessage}")
 
-  private def parseLines(lines: Vector[String]): Either[String, Vector[Event]] =
+  private[okayproject] def parseLines(lines: Vector[String]): Either[String, Vector[Event]] =
     val events = Vector.newBuilder[Event]
     var error: Option[String] = None
     var i = 0

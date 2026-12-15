@@ -28,6 +28,8 @@ okay history merge <journal|project>  # combine a fork (backs up first)
 # git merge/rebase merge the journal by itself (drivers from `okay install`);
 # afterwards run `okay doc sync` so the markdown views match the merged history
 okay watch             # import markdown edits while you work
+okay export --to <file>  # portable archive of journal + markdown
+okay import <file>      # restore it somewhere new
 ```
 
 ## Record work

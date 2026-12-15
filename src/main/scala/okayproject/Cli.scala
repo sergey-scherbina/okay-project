@@ -9,7 +9,7 @@ import scala.jdk.CollectionConverters.*
   * humans use it instead of editing history by hand.
   */
 object Cli:
-  val Version = "0.13.0"
+  val Version = "0.14.0"
 
   final class CliError(message: String) extends Exception(message)
 
@@ -178,6 +178,8 @@ object Cli:
       case Some("schema")   => cmdSchema(p, cwd)
       case Some("history")  => cmdHistory(p, cwd)
       case Some("watch")    => cmdWatch(p, cwd)
+      case Some("export")   => cmdExport(p, cwd)
+      case Some("import")   => cmdImport(p, cwd)
       case Some("state")    => cmdState(p, cwd)
       case Some("install")  => Install.run(p, cwd)
       case Some("hook")     => Hooks.run(p, cwd)
@@ -780,6 +782,28 @@ object Cli:
     if !dryRun then
       Snapshot.clear(root)
       println("snapshot   cleared")
+
+  private def cmdExport(p: Parsed, cwd: Path): Unit =
+    val root = project(p, cwd)
+    val to = req(p.value("to"), "--to <file>")
+    val target = cwd.resolve(to).toAbsolutePath.normalize
+    val report = orFail(Archive.build(root))
+    try
+      Option(target.getParent).foreach(parent => Files.createDirectories(parent))
+      Files.write(target, (J.renderPretty(report.json) + "\n").getBytes(UTF_8))
+    catch case e: Exception => throw new CliError(s"cannot write $target: ${e.getMessage}")
+    println(s"exported ${report.events} events and ${report.files} files to $target")
+
+  private def cmdImport(p: Parsed, cwd: Path): Unit =
+    val file = req(p.positional.drop(1).headOption, "archive file")
+    val source = cwd.resolve(file).toAbsolutePath.normalize
+    val target = p.value("root").map(r => cwd.resolve(r).toAbsolutePath.normalize).getOrElse(cwd)
+    val text =
+      try readText(source)
+      catch case e: Exception => throw new CliError(s"cannot read $source: ${e.getMessage}")
+    val json = orFail(J.parse(text))
+    val report = orFail(Archive.restore(target, json))
+    println(s"imported ${report.project}: ${report.events} events, ${report.files} files into $target")
 
   /** `git merge` calls this for files in the metadata directory (see
     * `.gitattributes` written by `okay install`): `%O %A %B %P`.

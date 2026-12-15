@@ -117,8 +117,7 @@ written.
 The one explicit exception is `history merge` (§ below), which rebuilds the
 chain after combining two journals and leaves a backup.
 
-**Merging.** `okay history merge <journal|project>` combines a forked history.
-The shared prefix is kept once, the two tails follow it (ordered by their first
+**Merging.** `okay history merge <journal|project>` combines a forked history. The shared prefix is kept once, the two tails follow it (ordered by their first
 timestamp, so the result does not depend on which side is local), exact
 duplicates are dropped, and `seq`/`prev` are rebuilt. The merged history must
 fold, otherwise nothing is written. The old journal is copied to
@@ -453,6 +452,10 @@ okay schema [--write]
 okay history merge <journal|project> [--dry-run]
 okay merge-driver journal|view %O %A %B %P         (called by git; set up by install)
 okay watch [--interval MS] [--once]
+
+okay export --to <file>
+okay import <file> [--root DIR]
+
 
 okay install [--root DIR] [--launcher] [--bin PATH] [--global] [--legacy-dir] [--plugins] [--log-prompts] [--no-hooks] [--no-mcp]
 okay hook session-start|stop|session-end|prompt     (stdin: the hook's JSON)
