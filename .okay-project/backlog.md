@@ -4,7 +4,7 @@ kind: backlog
 title: Backlog
 status: open
 created: 2026-12-14T21:37:07Z
-updated: 2026-12-15T07:31:28Z
+updated: 2026-12-15T18:29:33Z
 ---
 
 - [x] snapshot-cache  Snapshot cache
@@ -15,7 +15,7 @@ updated: 2026-12-15T07:31:28Z
 - [x] structured-backlog-and-sprint-checklists  Structured backlog and sprint checklists
 - [x] two-layer-context-and-chat-logs  Two-layer context and chat logs
 - [x] context-version-history-and-diffs  Context version history and diffs
-- [ ] export-and-import-a-project  Export and import a project
+- [x] export-and-import-a-project  Export and import a project
 - [ ] undo-command  Undo command
 - [ ] git-hooks-that-append-automatically  Git hooks that append automatically
 - [ ] automatic-snapshot-refresh  Automatic snapshot refresh

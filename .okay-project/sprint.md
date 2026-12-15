@@ -4,10 +4,10 @@ kind: sprint
 title: Sprint 2: history and automation
 status: open
 created: 2026-12-14T22:37:22Z
-updated: 2026-12-15T07:31:28Z
+updated: 2026-12-15T18:29:33Z
 ---
 
-- [ ] export-and-import-a-project  Export and import a project
+- [x] export-and-import-a-project  Export and import a project
 - [ ] undo-command  Undo command
 - [ ] git-hooks-that-append-automatically  Git hooks that append automatically
 - [ ] automatic-snapshot-refresh  Automatic snapshot refresh
