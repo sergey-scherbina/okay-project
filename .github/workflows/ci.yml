@@ -1,0 +1,56 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: coursier/cache-action@v6
+      - uses: VirtusLab/scala-cli-setup@v1
+      - run: git config --global user.email ci@example.com && git config --global user.name ci
+      - run: scala-cli test .
+
+  native:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, asset: okay-linux-x86_64 }
+          - { os: ubuntu-24.04-arm, asset: okay-linux-arm64 }
+          - { os: macos-15-intel, asset: okay-darwin-x86_64 }
+          - { os: macos-latest, asset: okay-darwin-arm64 }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: coursier/cache-action@v6
+      - uses: VirtusLab/scala-cli-setup@v1
+      - run: scala-cli --power package . --platform scala-native --native-mode release-fast -o ${{ matrix.asset }} --force
+      - run: ./${{ matrix.asset }} version
+      - name: smoke
+        run: |
+          d=$(mktemp -d)
+          git -C "$d" init -q
+          ./${{ matrix.asset }} --root "$d" --actor ci init --name smoke
+          ./${{ matrix.asset }} --root "$d" --actor ci note "hello"
+          ./${{ matrix.asset }} --root "$d" doctor
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: ${{ matrix.asset }}
+      - name: attach to the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" ${{ matrix.asset }} --clobber
