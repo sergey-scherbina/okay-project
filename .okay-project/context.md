@@ -4,7 +4,7 @@ kind: context
 title: Project context
 status: open
 created: 2026-12-14T21:50:37Z
-updated: 2026-12-15T07:25:18Z
+updated: 2026-12-15T07:31:28Z
 ---
 
 # okay-project - current context
@@ -46,9 +46,11 @@ updated: 2026-12-15T07:25:18Z
 ## Open work
 
 - Sprint 2: `export-and-import-a-project`, `undo-command`, `git-hooks-that-append-automatically`, `automatic-snapshot-refresh`; backlog also holds `remote-sync`.
-- Release binaries exist only for macOS arm64; other platforms build from source.
+- Next candidates: hooks for other agents (Codex, opencode, Gemini CLI), `task claim --worktree` tying claims to git branches.
 
 ## Build
+
+CI (`.github/workflows/ci.yml`) runs the tests and builds `okay-{linux,darwin}-{x86_64,arm64}`; publishing a GitHub release attaches them.
 
 ```bash
 scala-cli test .
