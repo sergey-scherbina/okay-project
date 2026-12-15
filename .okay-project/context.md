@@ -4,7 +4,7 @@ kind: context
 title: Project context
 status: open
 created: 2026-12-14T21:50:37Z
-updated: 2026-12-15T07:14:26Z
+updated: 2026-12-15T07:19:29Z
 ---
 
 # okay-project - current context
@@ -15,13 +15,13 @@ updated: 2026-12-15T07:14:26Z
 
 ## Core model
 
-- History: `.okay-project/journal.jsonl`, one JSON event per line, hash-chained via `prev`, contiguous `seq`. Appends are locked and validated under the lock. Corrections are new events.
+- History: `<dir>/journal.jsonl` (`<dir>` = `.okay/project`, here the legacy `.okay-project`), one JSON event per line, hash-chained via `prev`, contiguous `seq`. Appends are locked and validated under the lock. Corrections are new events.
 - State = `Fold.fold(events)`: repos, worktrees, tasks (with claims), sessions, notes, docs, facts.
 - Events: `project.init|rename`, `repo.add|remove`, `worktree.add|retarget|remove`, `task.open|close|claim|heartbeat|release`, `session.start|end`, `note.add`, `doc.put|append|close|reopen|archive`, `state.patch|reset`.
 - Claims: one agent per task; stale 45 min after the last heartbeat (computed from event timestamps); `force` takes over a live claim; close releases.
 - Facts (`okay state`): one JSON object, RFC 7396 merge patches, full history.
 - Snapshot cache (`snapshot.json`, version 2) is derived and disposable; `doctor` checks cache + tail against a full fold.
-- All of `.okay-project/` is committed to git (only `journal.lock` and `bin/okay-local` are ignored); `okay commit` commits it alone, and the SessionStart/SessionEnd hooks run it (`OKAY_NO_COMMIT=1` to opt out). The Stop hook's context request is recorded in the session chat, not in a side file.
+- All of the metadata directory is committed to git (only `journal.lock` and `bin/okay-local` are ignored); `okay commit` commits it alone, and the SessionStart/SessionEnd hooks run it (`OKAY_NO_COMMIT=1` to opt out). The Stop hook's context request is recorded in the session chat, not in a side file.
 
 ## Documents
 
@@ -32,7 +32,7 @@ updated: 2026-12-15T07:14:26Z
 - Metadata directory: `.okay/project/` in every project except this one, which keeps `.okay-project/` (both are read; stored doc paths are relative to the metadata directory, so a `git mv` between them needs no event).
 - Other projects use the global `okay` directly (install global mode: hooks `okay hook ... || true`, MCP `okay mcp`, global skills); this repo uses `okay install --launcher`.
 
-- `okay install`: committed launcher `.okay-project/bin/okay` (global `okay` first, else `okay-local`), skills embedded in the binary written to `.claude/skills/`, Claude Code hooks in `.claude/settings.json`, MCP server `okay` in `.mcp.json`, a protocol block in `AGENTS.md`; `--plugins` adds agent-plugins at `.agents/plugins`; `--global --bin` installs to `~/.local/bin` and `~/.claude/skills`.
+- `okay install`: global mode by default when `okay` is on PATH; otherwise (or with `--launcher`) a committed launcher `<dir>/bin/okay` (global `okay` first, else `okay-local`); skills embedded in the binary written to `.claude/skills/`, Claude Code hooks in `.claude/settings.json`, MCP server `okay` in `.mcp.json`, a protocol block in `AGENTS.md`; `--plugins` adds agent-plugins at `.agents/plugins`; `--global --bin` installs to `~/.local/bin` and `~/.claude/skills`.
 - `install.sh`: uses a global `okay` if present, otherwise downloads the release binary (or builds from source) and installs it project-locally.
 - Hooks: SessionStart records `cc-<8>` session + chat and briefs; Stop syncs docs and asks once (per 10 events) for a context rewrite; SessionEnd ends the session and captures the snapshot; `--log-prompts` logs prompts to the chat.
 - `okay state` is the only fact store: the `okay-state` MCP and rozum `state.*` were retired on 2026-12-15 and their data imported (rozum, okay, okay-mall run okay-project too). `okay` is installed globally in `~/.local/bin`.
