@@ -60,6 +60,11 @@ okay task claim fix-login-redirect --force   # take over a live claim (say why)
 ```
 
 Closing a task releases its claim. `okay status` marks stale claims.
+Claiming an open issue or bug opens the task with the same id.
+
+Every task has its own context (`okay task context <id>`); start a task from
+`okay task brief <id>` and rewrite its context before you stop. In Claude Code,
+delegate each task to the `okay-task` subagent with the task id as the prompt.
 
 An agent session can be recorded too (the Claude Code hooks do this for you):
 

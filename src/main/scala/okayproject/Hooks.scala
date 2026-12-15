@@ -85,6 +85,11 @@ object Hooks:
       if Files.isRegularFile(root.resolve(launcher)) then
         line(s"at the end of this session. Use `$launcher` if `okay` is not on PATH.")
       else line("at the end of this session.")
+      line()
+      line("Every task has its own context. Work each task in an `okay-task` subagent")
+      line("(prompt: the task id): it starts from `okay task brief <id>` (project context +")
+      line("task + task context) and rewrites the task context before it returns; you then")
+      line("fold its result into the project context.")
       st.docs.values.find(d => d.kind == "context" && d.status == "open").foreach { d =>
         line()
         line("## Context")

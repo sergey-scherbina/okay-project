@@ -4,7 +4,7 @@ kind: context
 title: Project context
 status: open
 created: 2026-12-14T21:50:37Z
-updated: 2026-12-15T18:29:33Z
+updated: 2026-12-15T21:12:58Z
 ---
 
 # okay-project - current context

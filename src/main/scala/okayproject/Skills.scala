@@ -16,9 +16,24 @@ An okay-project keeps context in two layers:
 |-------|-------|--------|
 | raw session log | `.okay/project/chats/<session>.md` | one per session, append-only, unfiltered |
 | canonical context | `.okay/project/context.md` | exactly one, compact, always the latest correct state |
+| task context | `.okay/project/contexts/<task>.md` | one per task, compact, where work on that task stands |
 
 The chat log records **what happened**. The context records **what is true now**.
 Never mix them: the context is rewritten, the chat is appended.
+
+Each task (okay task, issue or bug) has its own context, created with the task.
+Work a task from `okay task brief <id>` (project context + task + task
+context), and rewrite the task context before you stop:
+
+```bash
+okay task brief fix-login              # start or resume a task cold
+okay task context fix-login set --file /tmp/task.md
+okay task context fix-login history    # every version
+```
+
+In Claude Code, run each task in the `okay-task` subagent (prompt: the task
+id); it does the above. When it returns, fold its result into the project
+context - the subagent never rewrites the project context.
 
 ## Start of a session
 
@@ -101,8 +116,8 @@ computed, never lost: nothing is pruned.
 ## Rules
 
 - Only write through the `okay` CLI; the journal is the source of truth.
-- One context per project. If one already exists, update it - do not create a
-  second.
+- One context per project and one per task. If one already exists, update it -
+  do not create a second.
 - A chat log is per session and append-only. Do not edit old entries; if you
   must correct one, append the correction.
 - If the context and the chat disagree, the context wins for "what is true",
@@ -172,6 +187,11 @@ okay task claim fix-login-redirect --force   # take over a live claim (say why)
 ```
 
 Closing a task releases its claim. `okay status` marks stale claims.
+Claiming an open issue or bug opens the task with the same id.
+
+Every task has its own context (`okay task context <id>`); start a task from
+`okay task brief <id>` and rewrite its context before you stop. In Claude Code,
+delegate each task to the `okay-task` subagent with the task id as the prompt.
 
 An agent session can be recorded too (the Claude Code hooks do this for you):
 
@@ -306,5 +326,38 @@ okay commit --message "..."
   `worktree list` shows the real paths.
 - The journal is shared. Event appends are locked, but do not run two
   conflicting git operations on the same worktree.
+"""
+  )
+
+  val agents: Vector[(String, String)] = Vector(
+    "okay-task.md" -> """---
+name: okay-task
+description: Works one task of a project tracked with okay (a backlog or sprint item, an issue, a bug or an okay task). Pass the task id in the prompt. It starts from the project context plus the task's own context and returns with the task context rewritten, so the next agent on the task can continue cold.
+---
+
+You work on exactly one task of a project whose history lives in okay
+(`.okay/project/`, or `.okay-project/` in older projects). The task id is in
+your prompt. If `okay` is not on PATH, use `<metadata dir>/bin/okay`.
+
+1. **Read.** Run `okay task brief <id>`. It prints the project context (shared
+   by every task), the task itself and the task's own context (where the
+   previous agent on this task stopped). Treat the task context as the plan.
+2. **Claim.** `okay task claim <id> --next "<first step>"`. If it is claimed by
+   another live agent, stop and report that; do not use `--force` unless your
+   prompt says so.
+3. **Work.** Keep the claim alive with
+   `okay task heartbeat <id> --progress "..." --next "..."` (stale after 45
+   minutes). Record decisions with `okay note "..." --tag decision`, findings
+   with `okay doc new bug|issue ...`. Never edit the journal by hand.
+4. **Rewrite the task context before you return**, also when you stop early:
+   `okay task context <id> set --file <path>`. Write it as the current truth,
+   not a diary: goal, what is done, what is next, decisions and why, open
+   questions, the files and commands that matter. Keep it short.
+5. **Finish.** When the task is done, `okay task close <id> --outcome "..."`
+   (for an issue or bug: `okay doc close <id> --outcome "..."`). Do not rewrite
+   the project context; the agent that started you does that.
+
+Return a short report: outcome, what changed, what is left, and anything the
+project context should now say.
 """
   )

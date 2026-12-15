@@ -4,7 +4,7 @@ kind: backlog
 title: Backlog
 status: open
 created: 2026-12-14T21:37:07Z
-updated: 2026-12-15T18:29:33Z
+updated: 2026-12-15T21:12:57Z
 ---
 
 - [x] snapshot-cache  Snapshot cache
@@ -34,3 +34,4 @@ updated: 2026-12-15T18:29:33Z
 - [x] okay-dir-and-global-okay  Metadata in .okay/project and the global okay
 - [x] journal-merge-in-git  Journal merge in git
 - [x] ci-release-binaries  Release binaries for every platform
+- [x] task-contexts  Task contexts and the okay-task subagent

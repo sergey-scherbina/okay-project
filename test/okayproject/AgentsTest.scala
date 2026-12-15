@@ -164,6 +164,7 @@ class AgentsTest extends munit.FunSuite:
     assert(okay(root, "doc", "show", "moved-issue")._2.contains("Moved issue"))
     assertEquals(okay(root, "doc", "new", "issue", "Moved issue", "--id", "moved-issue-2")._1, 0)
     assert(Files.exists(root.resolve(".okay/project/issues/moved-issue-2.md")))
-    assertEquals(Journal.parse(root).toOption.get.events.size, events + 1)
+    assert(Files.exists(root.resolve(".okay/project/contexts/moved-issue.md")))
+    assertEquals(Journal.parse(root).toOption.get.events.size, events + 2)
   }
 

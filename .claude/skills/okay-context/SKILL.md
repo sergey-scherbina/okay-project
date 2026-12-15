@@ -11,9 +11,24 @@ An okay-project keeps context in two layers:
 |-------|-------|--------|
 | raw session log | `.okay/project/chats/<session>.md` | one per session, append-only, unfiltered |
 | canonical context | `.okay/project/context.md` | exactly one, compact, always the latest correct state |
+| task context | `.okay/project/contexts/<task>.md` | one per task, compact, where work on that task stands |
 
 The chat log records **what happened**. The context records **what is true now**.
 Never mix them: the context is rewritten, the chat is appended.
+
+Each task (okay task, issue or bug) has its own context, created with the task.
+Work a task from `okay task brief <id>` (project context + task + task
+context), and rewrite the task context before you stop:
+
+```bash
+okay task brief fix-login              # start or resume a task cold
+okay task context fix-login set --file /tmp/task.md
+okay task context fix-login history    # every version
+```
+
+In Claude Code, run each task in the `okay-task` subagent (prompt: the task
+id); it does the above. When it returns, fold its result into the project
+context - the subagent never rewrites the project context.
 
 ## Start of a session
 
@@ -96,8 +111,8 @@ computed, never lost: nothing is pruned.
 ## Rules
 
 - Only write through the `okay` CLI; the journal is the source of truth.
-- One context per project. If one already exists, update it - do not create a
-  second.
+- One context per project and one per task. If one already exists, update it -
+  do not create a second.
 - A chat log is per session and append-only. Do not edit old entries; if you
   must correct one, append the correction.
 - If the context and the chat disagree, the context wins for "what is true",

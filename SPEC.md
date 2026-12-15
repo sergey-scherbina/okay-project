@@ -1,6 +1,6 @@
 # okay-project specification
 
-Status: **v0.13**, implemented by the `okay` CLI.
+Status: **v0.14**, implemented by the `okay` CLI.
 Language: Scala 3, compiled to Scala Native.
 
 ## 1. The idea
@@ -255,6 +255,7 @@ same history:
 | `issue` | `.okay/project/issues/<id>.md` | many |
 | `bug` | `.okay/project/bugs/<id>.md` | many (created with a repro/expected/actual template) |
 | `spec` | `.okay/project/specs/<id>.md` | many |
+| `task-context` | `.okay/project/contexts/<task>.md` | one per task, id `context-<task>` |
 
 **The file is a view; the history stores the body.** Every version of the
 markdown body is an event, so `okay doc show <id> --at <seq>` recovers an old
@@ -340,6 +341,29 @@ the context. `okay context show --at <seq>` reads an old version, and
 version and what changed between them. No version is ever discarded: the full
 body of each one is an event in the journal.
 
+### Task contexts
+
+Every task has a context of its own next to the project context: a
+`task-context` document `context-<task>` at `contexts/<task>.md`. A task here
+is an okay task, an `issue` or a `bug`; `task open`, `doc new issue` and
+`doc new bug` create its context from a template, and `task context <id> set`
+creates a missing one (for tasks made before v0.14).
+
+- The task context is to the task what the project context is to the project:
+  rewritten, not appended - goal, done, next, decisions, open questions, the
+  files that matter - so the next agent on the task resumes cold.
+- `okay task brief <id>` prints what an agent starts a task from: the project
+  context, the task (status, claim, the issue or bug body) and the task context.
+- The agent working on a task rewrites its task context before it stops
+  (`okay task context <id> set --file PATH`); it does not rewrite the project
+  context. The agent that started it folds the result into the project context.
+- `okay task claim <id>` on an open issue or bug first opens the task with the
+  same id. Closing the issue or bug (`doc close`) closes that task; closing a
+  task or its issue/bug closes the task context.
+- In Claude Code each task runs in the `okay-task` subagent (installed by
+  `okay install`, embedded in the binary from `agents/okay-task.md`), prompted
+  with the task id.
+
 ## 8. Identifiers
 
 Ids are stable forever: they are part of the history.
@@ -405,6 +429,8 @@ okay task list [--json]
 okay task claim <id> [--agent A] [--force] [--next T]
 okay task heartbeat <id> [--agent A] [--progress T] [--next T]
 okay task release <id> [--reason T]
+okay task brief <id>                               project context + task + task context
+okay task context <id> [show|set <text...>|--file PATH|history|diff]
 
 okay state [get] [<key>...] [--json] [--at SEQ]
 okay state update <json-merge-patch> | --file PATH
@@ -492,6 +518,9 @@ The `okay` CLI is the only writer. An agent should:
 
 With several agents, claim a task before working on it
 (`okay task claim <id>`), heartbeat while working, and release or close it.
+Work each task from `okay task brief <id>` and rewrite its task context
+(`okay task context <id> set`) before stopping (§7, Task contexts); in Claude
+Code, delegate it to the `okay-task` subagent.
 Keep facts that must survive a lost conversation in `okay state`.
 
 Never edit `journal.jsonl` by hand. If `okay` is not installed, read the
@@ -517,6 +546,8 @@ journal read-only and do not append.
   `okay` is on PATH; otherwise it fetches the binary and installs it
   project-locally (launcher mode); `install.sh --global` installs the binary
   globally first.
+- **Subagent.** `okay-task` is written to `.claude/agents/` (launcher mode) or
+  `~/.claude/agents/` (global mode; a project copy is removed).
 - **Merge drivers.** Every install writes `<dir>/.gitattributes` and, in a
   git repo, the `okay-journal`/`okay-view` drivers in `.git/config` (§4,
   Merging in git), calling `okay` or the launcher.
@@ -551,7 +582,8 @@ journal read-only and do not append.
 - **MCP.** `.mcp.json` gets server `okay` (`okay mcp`). Tools: `status`,
   `context_get`, `context_set`, `log`, `doctor`, `state_get`, `state_update`,
   `state_reset`, `task_list`, `task_open`, `task_close`, `task_claim`,
-  `task_heartbeat`, `task_release`, `note`, `doc_list`, `doc_show`, `doc_new`,
+  `task_heartbeat`, `task_release`, `task_brief`, `task_context_get`,
+  `task_context_set`, `note`, `doc_list`, `doc_show`, `doc_new`,
   `doc_close`, `doc_sync`, `backlog`, `sprint`, `chat_append`. Each call runs the
   matching CLI command, so writes are the same validated appends.
 - **Instructions.** A block between `<!-- okay-project:begin -->` and

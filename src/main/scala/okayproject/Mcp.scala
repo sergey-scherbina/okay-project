@@ -52,6 +52,12 @@ object Mcp:
       Vector("task", "claim", need(j, "id")) ++ opt(j, "next", "next") ++ bool(j, "force", "force")),
     Tool("task_heartbeat", "Keep a claim alive (stale after 45 minutes) and record progress.", Vector(str("id", "task id", true), str("progress", "done so far"), str("next", "next step")))(j =>
       Vector("task", "heartbeat", need(j, "id")) ++ opt(j, "progress", "progress") ++ opt(j, "next", "next")),
+    Tool("task_brief", "Project context + the task + the task's own context: what an agent working on this task starts from.", Vector(str("id", "task, issue or bug id", true)))(j =>
+      Vector("task", "brief", need(j, "id"))),
+    Tool("task_context_get", "The task's own context (where the last agent on it stopped).", Vector(str("id", "task id", true)))(j =>
+      Vector("task", "context", need(j, "id"), "show")),
+    Tool("task_context_set", "Rewrite the task's context: goal, done, next, decisions, open questions, files.", Vector(str("id", "task id", true), str("text", "the whole new context (markdown)", true)))(j =>
+      Vector("task", "context", need(j, "id"), "set", "--", need(j, "text"))),
     Tool("task_release", "Release a claim.", Vector(str("id", "task id", true), str("reason", "why")))(j =>
       Vector("task", "release", need(j, "id")) ++ opt(j, "reason", "reason")),
     Tool("note", "Record a decision (not chatter).", Vector(str("text", "the decision", true), Param("tags", "array", "tags")))(j =>

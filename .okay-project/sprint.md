@@ -4,7 +4,7 @@ kind: sprint
 title: Sprint 2: history and automation
 status: open
 created: 2026-12-14T22:37:22Z
-updated: 2026-12-15T18:29:33Z
+updated: 2026-12-15T21:12:57Z
 ---
 
 - [x] export-and-import-a-project  Export and import a project
@@ -24,3 +24,4 @@ updated: 2026-12-15T18:29:33Z
 - [x] okay-dir-and-global-okay  Metadata in .okay/project and the global okay
 - [x] journal-merge-in-git  Journal merge in git
 - [x] ci-release-binaries  Release binaries for every platform
+- [x] task-contexts  Task contexts and the okay-task subagent

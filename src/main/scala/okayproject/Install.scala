@@ -38,6 +38,7 @@ object Install:
       case None =>
         if findOnPath("okay", None).isEmpty then fail("--global needs --bin PATH (no okay on PATH)")
     writeSkills(home.resolve(".claude/skills"))
+    writeAgents(home.resolve(".claude/agents"))
 
   private def installProject(p: Cli.Parsed, cwd: Path, bin: Option[Path], home: Path): Unit =
     val root = p.value("root").map(r => cwd.resolve(r).toAbsolutePath.normalize)
@@ -61,6 +62,7 @@ object Install:
             case None if Files.isRegularFile(root.resolve(localBinary(root))) => println(s"binary   ${localBinary(root)} (local copy)")
             case None => println("warning  no okay on PATH and no local copy; rerun with --bin PATH")
       writeSkills(root.resolve(".claude/skills"))
+      writeAgents(root.resolve(".claude/agents"))
     else
       println(s"binary   ${global.get} (global)")
       dropOwnFile(root.resolve(launcher(root)), _ == launcherScript)
@@ -68,6 +70,11 @@ object Install:
         val name = relative.takeWhile(_ != '/')
         dropOwnFile(root.resolve(".claude/skills").resolve(relative), _.startsWith(s"---\nname: $name\n"))
       }
+      Skills.agents.foreach { case (relative, _) =>
+        val name = relative.stripSuffix(".md")
+        dropOwnFile(root.resolve(".claude/agents").resolve(relative), _.startsWith(s"---\nname: $name\n"))
+      }
+      writeAgents(home.resolve(".claude/agents"))
       println(s"skills   ${home.resolve(".claude/skills")} (global)")
     writeIgnore(root)
     writeMergeDrivers(root, useLauncher)
@@ -173,6 +180,15 @@ object Install:
 
   private def shellQuote(s: String): String =
     if s.forall(c => c.isLetterOrDigit || "/._-+".contains(c)) then s else "'" + s.replace("'", "'\\''") + "'"
+
+  /** Subagent definitions (`okay-task`), embedded like the skills. */
+  def writeAgents(dir: Path): Unit =
+    Skills.agents.foreach { case (relative, text) =>
+      val file = dir.resolve(relative)
+      Files.createDirectories(file.getParent)
+      Files.write(file, text.getBytes(UTF_8))
+    }
+    println(s"subagent $dir  ${Skills.agents.map(_._1.stripSuffix(".md")).mkString(", ")}")
 
   def writeSkills(dir: Path): Unit =
     Skills.files.foreach { case (relative, text) =>
@@ -295,6 +311,11 @@ object Install:
        |
        |- Start: `okay context`, `okay sprint`, `okay state` (the SessionStart hook
        |  prints them and opens your chat log).
+       |- Tasks: every task (an okay task, issue or bug) has its own context
+       |  (`okay task context <id>`). Work each task in an `okay-task` subagent
+       |  (prompt: the task id): it starts from `okay task brief <id>` (project
+       |  context + task + task context) and rewrites the task context before it
+       |  returns. Doing a task yourself, follow the same steps.
        |- Work: `okay task claim <id>` before starting, `okay task heartbeat <id>`
        |  while working, `okay note` for decisions, `okay chat append <session> ...`
        |  for the raw log, `okay doc new bug|issue ...` for findings.

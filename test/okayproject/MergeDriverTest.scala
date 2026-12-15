@@ -37,7 +37,7 @@ class MergeDriverTest extends munit.FunSuite:
     val (code, _, err) = okay(root, "merge-driver", "journal", "/dev/null", ours.toString, Journal.file(other).toString)
     assertEquals(code, 0, err)
     val events = Journal.parseJournalFile(ours).toOption.get
-    assertEquals(events.map(_.tpe).drop(1).sorted, Vector("note.add", "task.open"))
+    assertEquals(events.map(_.tpe).filter(t => t == "note.add" || t == "task.open").sorted, Vector("note.add", "task.open"))
     assert(Fold.fold(events).isRight)
   }
 

@@ -119,7 +119,8 @@ object Schema:
           J.str("sprint"),
           J.str("context"),
           J.str("chat"),
-          J.str("bug")
+          J.str("bug"),
+          J.str("task-context")
         )
       ),
       "title" -> string,

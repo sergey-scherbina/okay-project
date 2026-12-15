@@ -12,3 +12,12 @@ class SkillsTest extends munit.FunSuite:
       .sortBy(_._1)
     assertEquals(Skills.files.sortBy(_._1), onDisk)
   }
+
+  test("embedded subagents match agents/ (run scripts/embed-skills.sh)") {
+    val dir = Paths.get("agents")
+    val onDisk = Files.list(dir).toArray.toVector.map(_.asInstanceOf[java.nio.file.Path])
+      .filter(_.getFileName.toString.endsWith(".md"))
+      .map(p => p.getFileName.toString -> new String(Files.readAllBytes(p), UTF_8))
+      .sortBy(_._1)
+    assertEquals(Skills.agents.sortBy(_._1), onDisk)
+  }

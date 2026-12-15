@@ -151,7 +151,9 @@ object Cli:
           case Some("claim")     => cmdTaskClaim(p, cwd)
           case Some("heartbeat") => cmdTaskHeartbeat(p, cwd)
           case Some("release")   => cmdTaskRelease(p, cwd)
-          case _             => throw new CliError("usage: okay task open|close|list|claim|heartbeat|release ...")
+          case Some("brief")     => cmdTaskBrief(p, cwd)
+          case Some("context")   => cmdTaskContext(p, cwd)
+          case _             => throw new CliError("usage: okay task open|close|list|claim|heartbeat|release|brief|context ...")
       case Some("session") =>
         p.positional.drop(1).headOption match
           case Some("start") => cmdSessionStart(p, cwd)
@@ -380,6 +382,7 @@ object Cli:
     )
     val event = checkedAppend(root, p, "task.open", data)
     println(s"opened task $id  $title  (${event.id})")
+    ensureTaskContext(root, p, id, title)
 
   private def cmdTaskClose(p: Parsed, cwd: Path): Unit =
     val root = project(p, cwd)
@@ -389,6 +392,7 @@ object Cli:
     )
     val event = checkedAppend(root, p, "task.close", data)
     println(s"closed task $id  (${event.id})")
+    closeTaskContext(root, p, id)
 
   private def cmdTaskList(p: Parsed, cwd: Path): Unit =
     val root = project(p, cwd)
@@ -410,6 +414,12 @@ object Cli:
   private def cmdTaskClaim(p: Parsed, cwd: Path): Unit =
     val root = project(p, cwd)
     val id = req(p.positional.drop(2).headOption, "task id")
+    val state = loadState(root)
+    if !state.tasks.contains(id) then
+      state.docs.get(id).filter(d => workKinds(d.kind) && d.status == "open").foreach { doc =>
+        checkedAppend(root, p, "task.open", J.obj("task" -> J.str(id), "title" -> J.str(doc.title)))
+        println(s"opened task $id  ${doc.title}  (from ${doc.kind} $id)")
+      }
     val agent = p.value("agent").getOrElse(actor(p))
     val data = J.Obj(
       Vector("task" -> J.str(id), "agent" -> J.str(agent)) ++
@@ -436,6 +446,121 @@ object Cli:
     val data = J.Obj(Vector("task" -> J.str(id)) ++ p.value("reason").map(r => "reason" -> J.str(r)))
     val event = checkedAppend(root, p, "task.release", data)
     println(s"released task $id  (${event.id})")
+
+  // --------------------------------------------------------- task contexts
+
+  /** Kinds of documents that are work items (a task may be opened for them). */
+  private val workKinds = Set("issue", "bug")
+
+  def taskContextId(item: String): String = s"context-$item"
+
+  private def taskContextTemplate(item: String, title: String): String =
+    s"""# Context: $title
+      |
+      |Task `$item`. The agent working on this task rewrites this document before
+      |it stops (`okay task context $item set --file <path>`): goal, done, next,
+      |decisions, open questions, files that matter.
+      |
+      |## State
+      |
+      |Not started.""".stripMargin
+
+  private def ensureTaskContext(root: Path, p: Parsed, item: String, title: String): Unit =
+    val state = loadState(root)
+    val id = taskContextId(item)
+    if !state.docs.contains(id) then
+      val path = s"${Journal.dirName(root)}/contexts/$item.md"
+      val data = J.obj(
+        "doc" -> J.str(id),
+        "kind" -> J.str("task-context"),
+        "title" -> J.str(s"Context: $title"),
+        "path" -> J.str(path),
+        "body" -> J.str(taskContextTemplate(item, title))
+      )
+      checkedAppend(root, p, "doc.put", data)
+      writeDoc(root, loadState(root).docs(id))
+      println(s"created task-context $id  $path")
+
+  private def closeTaskContext(root: Path, p: Parsed, item: String): Unit =
+    val id = taskContextId(item)
+    loadState(root).docs.get(id).filter(_.status == "open").foreach { _ =>
+      checkedAppend(root, p, "doc.close", J.Obj(Vector("doc" -> J.str(id)) ++ p.value("outcome").map(o => "outcome" -> J.str(o))))
+      writeDoc(root, loadState(root).docs(id))
+    }
+
+  private def itemTitle(state: State, item: String): Option[String] =
+    state.tasks.get(item).map(_.title).orElse(state.docs.get(item).filter(d => workKinds(d.kind)).map(_.title))
+
+  /** `okay task context <id> [show|set <text>|--file PATH|history|diff]`. */
+  private def cmdTaskContext(p: Parsed, cwd: Path): Unit =
+    val root = project(p, cwd)
+    val item = req(p.positional.drop(2).headOption, "task id")
+    val id = taskContextId(item)
+    p.positional.drop(3).headOption.getOrElse("show") match
+      case "show" =>
+        val doc = loadState(root).docs.getOrElse(id, throw new CliError(s"task '$item' has no context yet ('okay task context $item set' creates it)"))
+        if p.flag("json") then println(J.render(Codec.docToJson(doc, withBody = true)))
+        else print(Markdown.render(docFrontmatter(doc), doc.body))
+      case "set" =>
+        val text = p.value("file") match
+          case Some(file) => readText(cwd.resolve(file).toAbsolutePath.normalize)
+          case None       => p.positional.drop(4).mkString(" ").trim
+        if text.trim.isEmpty then throw new CliError(s"usage: okay task context $item set <text...> | --file PATH")
+        val state = loadState(root)
+        val title = itemTitle(state, item).getOrElse(throw new CliError(s"unknown task '$item'"))
+        ensureTaskContext(root, p, item, title)
+        val doc = loadState(root).docs(id)
+        if doc.status != "open" then throw new CliError(s"the context of '$item' is ${doc.status}")
+        val event = appendDocBody(root, p, doc, text)
+        println(s"updated $id  (${event.id})")
+      case "history" => printHistory(root, id, p.flag("json"))
+      case "diff"    => printDiff(root, id, p)
+      case other     => throw new CliError(s"unknown task context command '$other' (show|set|history|diff)")
+
+  /** Everything an agent needs to start (or resume) one task: the project
+    * context, the task, and the task's own context.
+    */
+  private def cmdTaskBrief(p: Parsed, cwd: Path): Unit =
+    val root = project(p, cwd)
+    val item = req(p.positional.drop(2).headOption, "task id")
+    print(taskBrief(root, item))
+
+  def taskBrief(root: Path, item: String): String =
+    val state = loadState(root)
+    val title = itemTitle(state, item).getOrElse(throw new CliError(s"unknown task '$item'"))
+    val sb = new StringBuilder
+    def line(s: String = ""): Unit = sb.append(s).append('\n')
+    line(s"# Task `$item`: $title")
+    line()
+    line(s"Project `${state.name}`. Claim the task (`okay task claim $item`), keep the claim")
+    line(s"alive (`okay task heartbeat $item`), and before you stop rewrite the task")
+    line(s"context (`okay task context $item set --file <path>`). Do not rewrite the")
+    line("project context; the agent that started you does that.")
+    state.docs.values.find(d => d.kind == "context" && d.status == "open").foreach { d =>
+      line()
+      line("## Project context")
+      line()
+      line(d.body.trim)
+    }
+    line()
+    line("## Task")
+    line()
+    state.tasks.get(item).foreach { t =>
+      line(s"- task: ${t.status}" + t.claim.fold("")(c => s", claimed by ${c.agent} (heartbeat ${c.heartbeat}${c.next.fold("")(n => s", next: $n")})"))
+    }
+    state.docs.get(item).filter(d => workKinds(d.kind)).foreach { d =>
+      line(s"- ${d.kind}: ${d.status}, ${d.path}")
+      if d.body.trim.nonEmpty then
+        line()
+        line(d.body.trim)
+    }
+    line()
+    line("## Task context")
+    line()
+    state.docs.get(taskContextId(item)) match
+      case Some(d) => line(d.body.trim)
+      case None    => line("(none yet)")
+    sb.toString
 
   // ------------------------------------------------------------------ git
 
@@ -537,7 +662,7 @@ object Cli:
 
   // ------------------------------------------------------------ markdown docs
 
-  private val docKinds = Set("issue", "spec", "backlog", "sprint", "context", "chat", "bug")
+  private val docKinds = Set("issue", "spec", "backlog", "sprint", "context", "chat", "bug", "task-context")
 
   private val bugTemplate =
     """## Repro
@@ -568,6 +693,7 @@ object Cli:
       case "chat"    => s"${Journal.dirName(root)}/chats/$id.md"
       case "issue"   => s"${Journal.dirName(root)}/issues/$id.md"
       case "bug"     => s"${Journal.dirName(root)}/bugs/$id.md"
+      case "task-context" => s"${Journal.dirName(root)}/contexts/${id.stripPrefix("context-")}.md"
       case _         => s"${Journal.dirName(root)}/specs/$id.md"
     val file = Journal.docFile(root, path)
     val ownedByArchived =
@@ -583,6 +709,7 @@ object Cli:
     val event = checkedAppend(root, p, "doc.put", data)
     writeDoc(root, loadState(root).docs(id))
     println(s"created $kind $id  $path  (${event.id})")
+    if kind == "issue" || kind == "bug" then ensureTaskContext(root, p, id, title)
 
   private def cmdDocList(p: Parsed, cwd: Path): Unit =
     val root = project(p, cwd)
@@ -875,6 +1002,7 @@ object Cli:
         listMarkdown(metadata.resolve("bugs")).map(path => "bug" -> path) ++
         listMarkdown(metadata.resolve("specs")).map(path => "spec" -> path) ++
         listMarkdown(metadata.resolve("chats")).map(path => "chat" -> path) ++
+        listMarkdown(metadata.resolve("contexts")).map(path => "task-context" -> path) ++
         Vector(
           "backlog" -> metadata.resolve("backlog.md"),
           "sprint" -> metadata.resolve("sprint.md"),
@@ -915,7 +1043,10 @@ object Cli:
             .filter(_.nonEmpty)
             .orElse(Markdown.firstHeading(parsed.body))
             .getOrElse(path.getFileName.toString.stripSuffix(".md"))
-          val base = if kind == "backlog" || kind == "sprint" then kind else Util.slug(title)
+          val base =
+            if kind == "backlog" || kind == "sprint" then kind
+            else if kind == "task-context" then taskContextId(path.getFileName.toString.stripSuffix(".md"))
+            else Util.slug(title)
           val id = Util.unique(base, current.allIds)
           val data = J.obj(
             "doc" -> J.str(id),
@@ -964,6 +1095,16 @@ object Cli:
     writeDoc(root, loadState(root).docs(id))
     println(s"closed doc $id  (${event.id})")
     syncListItems(root, p, id, checked = true)
+    val after = loadState(root)
+    if after.docs.get(id).exists(d => workKinds(d.kind)) then
+      after.tasks.get(id).filter(_.status == "open").foreach { _ =>
+        checkedAppend(root, p, "task.close", data.copy(fields = data.fields.map {
+          case ("doc", v) => "task" -> v
+          case other      => other
+        }))
+        println(s"closed task $id")
+      }
+      closeTaskContext(root, p, id)
 
   private def cmdDocArchive(p: Parsed, cwd: Path): Unit =
     val root = project(p, cwd)
@@ -1212,6 +1353,7 @@ object Cli:
     case "sprint"  => 1
     case "issue"   => 2
     case "bug"     => 3
+    case "task-context" => 5
     case "spec"    => 4
     case _         => 5
 

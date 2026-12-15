@@ -667,7 +667,8 @@
             "sprint",
             "context",
             "chat",
-            "bug"
+            "bug",
+            "task-context"
           ]
         },
         "title": {

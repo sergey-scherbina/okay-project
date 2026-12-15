@@ -63,6 +63,8 @@ okay doc new spec "Auth model"
 okay doc new backlog "Backlog"
 
 okay task claim implement-login --next "write the test"
+okay task brief implement-login          # project context + task + its own context
+okay task context implement-login set "Done: test. Next: handler."
 okay state update '{"step":"tests"}'
 okay doc new bug "Crash on empty input"
 
@@ -121,7 +123,10 @@ Any new event type is a new line; old lines are never changed.
 - all project state committed: `.okay/project/` (journal, documents, chat logs,
   snapshot) goes into git via `okay commit`, which the session hooks run;
 - an MCP server (`okay mcp`, in `.mcp.json`) with the same operations as tools;
-- a short protocol block in `AGENTS.md`.
+- a short protocol block in `AGENTS.md`;
+- the `okay-task` subagent: every task has its own context, and the subagent
+  starts a task from the project context plus the task context and rewrites the
+  task context before it returns.
 
 Coordination features borrowed from other systems live in the history too:
 task claims with heartbeats (`okay task claim|heartbeat|release`), a fact store
