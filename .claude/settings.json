@@ -35,6 +35,17 @@
           }
         ]
       }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.okay-project/bin/okay hook prompt",
+            "timeout": 30
+          }
+        ]
+      }
     ]
   }
 }

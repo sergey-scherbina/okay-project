@@ -26,6 +26,13 @@ okay task context fix-login set --file /tmp/task.md
 okay task context fix-login history    # every version
 ```
 
+To work on one task interactively, focus the session on it: `okay focus <id>`
+(`/focus <id>` in Claude Code; `okay focus --new "<title>"` creates the task
+and its context first). The conversation then goes on as usual, but you keep
+the task context true instead of the project context; the hooks remind you and
+ask for the task context at the end. `okay focus --clear` returns to the
+project.
+
 In Claude Code, run each task in the `okay-task` subagent (prompt: the task
 id); it does the above. When it returns, fold its result into the project
 context - the subagent never rewrites the project context.

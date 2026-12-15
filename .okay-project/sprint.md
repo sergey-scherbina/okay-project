@@ -4,7 +4,7 @@ kind: sprint
 title: Sprint 2: history and automation
 status: open
 created: 2026-12-14T22:37:22Z
-updated: 2026-12-15T21:12:57Z
+updated: 2026-12-15T21:28:42Z
 ---
 
 - [x] export-and-import-a-project  Export and import a project
@@ -25,3 +25,4 @@ updated: 2026-12-15T21:12:57Z
 - [x] journal-merge-in-git  Journal merge in git
 - [x] ci-release-binaries  Release binaries for every platform
 - [x] task-contexts  Task contexts and the okay-task subagent
+- [x] task-focus  Interactive focus on a task

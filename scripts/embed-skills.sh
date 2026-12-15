@@ -1,6 +1,6 @@
 #!/bin/sh
-# Regenerates src/main/scala/okayproject/Skills.scala from skills/*/SKILL.md and
-# agents/*.md, so `okay install` can install the skills and subagents that ship
+# Regenerates src/main/scala/okayproject/Skills.scala from skills/*/SKILL.md,
+# agents/*.md and commands/*.md, so `okay install` can install the skills and subagents that ship
 # with this binary.
 set -eu
 cd "$(dirname "$0")/.."
@@ -17,6 +17,18 @@ out=src/main/scala/okayproject/Skills.scala
     [ $first -eq 1 ] || echo '    ,'
     first=0
     printf '    "%s" -> """' "${f#skills/}"
+    cat "$f"
+    echo '"""'
+  done
+  echo '  )'
+  echo
+  echo '  val commands: Vector[(String, String)] = Vector('
+  first=1
+  for f in commands/*.md; do
+    if grep -q '"""' "$f"; then echo "embed-skills: $f contains a triple quote" >&2; exit 1; fi
+    [ $first -eq 1 ] || echo '    ,'
+    first=0
+    printf '    "%s" -> """' "${f#commands/}"
     cat "$f"
     echo '"""'
   done

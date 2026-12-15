@@ -42,6 +42,7 @@ class SchemaTest extends munit.FunSuite:
       "task" -> J.str("t1")
     ),
     "session.end" -> J.obj("session" -> J.str("s1"), "summary" -> J.str("ok")),
+    "session.focus" -> J.obj("session" -> J.str("s1"), "task" -> J.str("t1")),
     "note.add" -> J.obj(
       "note" -> J.str("n1"),
       "text" -> J.str("hello"),

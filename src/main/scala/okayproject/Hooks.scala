@@ -18,12 +18,13 @@ object Hooks:
     val dir = payload.strField("cwd").map(Paths.get(_)).getOrElse(cwd)
     Journal.findRoot(dir).foreach { root =>
       try
-        val hook = Hook(root, payload, p.value("actor").orElse(Option(System.getenv("OKAY_ACTOR"))).getOrElse(s"agent:$Agent"))
+        val actor = p.value("actor").orElse(Option(System.getenv("OKAY_ACTOR"))).getOrElse(s"agent:$Agent")
+        val hook = Hook(root, payload, actor, logPrompts = p.flag("log"))
         name match
           case "session-start" => print(hook.sessionStart())
           case "stop"          => hook.stop().foreach(println)
           case "session-end"   => hook.sessionEnd()
-          case "prompt"        => hook.prompt()
+          case "prompt"        => hook.prompt().foreach(print)
           case other           => Console.err.println(s"okay hook: unknown hook '$other'")
       catch case e: Exception => Console.err.println(s"okay hook $name: ${Option(e.getMessage).getOrElse(e.toString)}")
     }
@@ -44,7 +45,7 @@ object Hooks:
     catch case _: java.io.IOException => ()
     out.toString("UTF-8")
 
-  final case class Hook(root: Path, payload: J, actor: String):
+  final case class Hook(root: Path, payload: J, actor: String, logPrompts: Boolean = false):
     val sid: String = sessionId(payload)
 
     private def cli(args: String*): (Int, String, String) =
@@ -96,6 +97,18 @@ object Hooks:
         line()
         line(d.body.trim)
       }
+      st.sessions.get(sid).flatMap(_.task).foreach { t =>
+        line()
+        line(s"## Focus: task `$t`")
+        line()
+        line(s"This session is focused on task `$t`: keep its task context true")
+        line(s"(`okay task context $t set --file <path>`), not the project context;")
+        line("`okay focus --clear` ends the focus.")
+        st.docs.get(Cli.taskContextId(t)).foreach { d =>
+          line()
+          line(d.body.trim)
+        }
+      }
       val sprint = cli("sprint")
       if sprint._1 == 0 then
         line()
@@ -138,12 +151,19 @@ object Hooks:
           case Some(start) =>
             cli("doc", "sync")
             val events = Journal.parse(root).fold(e => throw new Cli.CliError(e), identity).events
-            val contextId = state().docs.values.find(d => d.kind == "context" && d.status == "open").map(_.id)
+            val st = state()
+            val focus = st.sessions.get(sid).flatMap(_.task)
+            val contextId = focus match
+              case Some(t) => Some(Cli.taskContextId(t))
+              case None    => st.docs.values.find(d => d.kind == "context" && d.status == "open").map(_.id)
             def isContext(e: Event): Boolean =
               e.tpe == "doc.put" && contextId.exists(id => e.data.strField("doc").contains(id))
             def isOwn(e: Event): Boolean =
               e.tpe.startsWith("session.") || e.data.strField("doc").contains(sid)
-            val since = events.filter(_.seq > start.seq)
+            val from = events
+              .filter(e => e.tpe == "session.focus" && e.data.strField("session").contains(sid))
+              .lastOption.map(_.seq).getOrElse(start.seq)
+            val since = events.filter(_.seq > from)
             val lastContext = since.filter(isContext).lastOption.map(_.seq).getOrElse(start.seq)
             val pending = since.filter(e => e.seq > lastContext && !isOwn(e) && !isContext(e))
             val lastNudge = since.filter(e =>
@@ -154,11 +174,17 @@ object Hooks:
             if !due then None
             else
               cli("chat", "append", sid, "--", s"$NudgeMark (${pending.size} events since the last context update)")
-              val reason =
-                s"okay-project: this session added ${pending.size} event(s) to the project history " +
-                  "but the context does not reflect them yet. Rewrite it so it is true now " +
-                  "(`okay context set --file <path>`: present tense, about a page, drop what is no longer true), " +
-                  s"and append anything worth keeping to chat `$sid`. If nothing changed that the context should say, just finish."
+              val reason = focus match
+                case Some(t) =>
+                  s"okay-project: this session is focused on task `$t` and added ${pending.size} event(s) " +
+                    "that its task context does not reflect yet. Rewrite the task context so it is true now " +
+                    s"(`okay task context $t set --file <path>`: goal, done, next, decisions, open questions, files); " +
+                    "leave the project context alone. If nothing changed that the task context should say, just finish."
+                case None =>
+                  s"okay-project: this session added ${pending.size} event(s) to the project history " +
+                    "but the context does not reflect them yet. Rewrite it so it is true now " +
+                    "(`okay context set --file <path>`: present tense, about a page, drop what is no longer true), " +
+                    s"and append anything worth keeping to chat `$sid`. If nothing changed that the context should say, just finish."
               Some(J.render(J.obj("decision" -> J.str("block"), "reason" -> J.str(reason))))
 
     def sessionEnd(): Unit =
@@ -168,8 +194,17 @@ object Hooks:
       cli("snapshot", "capture")
       commit(s"okay: session $sid")
 
-    def prompt(): Unit =
-      payload.strField("prompt").filter(_.trim.nonEmpty).foreach { text =>
-        if state().docs.get(sid).exists(_.kind == "chat") then
-          cli("chat", "append", sid, "--", s"**user** ${Time.nowIso()}\n\n${text.trim}")
+    /** Logs the prompt (with `--log`) and, when the session is focused on a
+      * task, reminds the agent which context this conversation changes.
+      */
+    def prompt(): Option[String] =
+      val st = state()
+      if logPrompts then
+        payload.strField("prompt").filter(_.trim.nonEmpty).foreach { text =>
+          if st.docs.get(sid).exists(_.kind == "chat") then
+            cli("chat", "append", sid, "--", s"**user** ${Time.nowIso()}\n\n${text.trim}")
+        }
+      st.sessions.get(sid).flatMap(_.task).map { t =>
+        s"okay: this session is focused on task `$t`; keep its task context true " +
+          s"(`okay task context $t set --file <path>`), not the project context. `okay focus --clear` ends the focus.\n"
       }

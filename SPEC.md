@@ -1,6 +1,6 @@
 # okay-project specification
 
-Status: **v0.14**, implemented by the `okay` CLI.
+Status: **v0.15**, implemented by the `okay` CLI.
 Language: Scala 3, compiled to Scala Native.
 
 ## 1. The idea
@@ -171,6 +171,7 @@ every type against it.
 | `task.release` | `task` req, `reason` | drops the claim |
 | `session.start` | `session` req, `agent` req, `task` | starts an agent session |
 | `session.end` | `session` req, `summary` | ends an active session |
+| `session.focus` | `session` req, `task` | focuses an active session on an open task (sets its `task`); without `task` clears the focus |
 | `note.add` | `note` req, `text` req, `tags` (array), `scope` | appends a note |
 | `doc.put` | `doc` req, `body`; new docs also `kind`, `title`, `path` | creates or updates a markdown document |
 | `doc.append` | `doc` req, `text` req | appends a paragraph to a document body (chat logs) |
@@ -364,6 +365,25 @@ creates a missing one (for tasks made before v0.14).
   `okay install`, embedded in the binary from `agents/okay-task.md`), prompted
   with the task id.
 
+**Focus.** An interactive session can work on one task instead of the whole
+project: `okay focus <id>` (in Claude Code: `/focus <id>`). From then on the
+conversation goes on as usual, prompt by prompt, but what it keeps true is the
+task context, not the project context.
+
+- `okay focus <id> [--session S]` records `session.focus`. The session is
+  `--session` or `$OKAY_SESSION` (exported by the SessionStart hook). An open
+  issue or bug gets its task first; the task context is created if missing;
+  the task is claimed for the actor unless another agent holds a live claim
+  (then a warning); the brief is printed.
+- `okay focus --new <title...> [--id ID]` creates the task (and its context)
+  and focuses on it: a task context is made interactively, by focusing first.
+- `okay focus` shows the focus; `okay focus --clear` ends it. A session has at
+  most one focus; focusing again moves it.
+- While focused, the Stop hook asks for a task context rewrite instead of a
+  project context rewrite, counting events since the focus began; the prompt
+  hook adds a one-line reminder of the focus to every prompt; the SessionStart
+  briefing (also on resume and compaction) shows the focus and its task context.
+
 ## 8. Identifiers
 
 Ids are stable forever: they are part of the history.
@@ -439,6 +459,7 @@ okay state history
 
 okay session start <agent> [--id ID] [--task T]
 okay session end <id> [--summary TEXT]
+okay focus [<id> | --new <title...> | --clear] [--session S] [--id ID]
 
 okay doc new <kind> <title...> [--id ID]
 okay doc list [--kind K] [--status S] [--json]
@@ -546,6 +567,8 @@ journal read-only and do not append.
   `okay` is on PATH; otherwise it fetches the binary and installs it
   project-locally (launcher mode); `install.sh --global` installs the binary
   globally first.
+- **Slash command.** `/focus` (from `commands/focus.md`, embedded) is written
+  to `.claude/commands/` or `~/.claude/commands/` like the subagent.
 - **Subagent.** `okay-task` is written to `.claude/agents/` (launcher mode) or
   `~/.claude/agents/` (global mode; a project copy is removed).
 - **Merge drivers.** Every install writes `<dir>/.gitattributes` and, in a
@@ -557,7 +580,8 @@ journal read-only and do not append.
 - **Hooks.** `.claude/settings.json` gets SessionStart, Stop and SessionEnd
   hooks that call the launcher, plus `env.OKAY_ACTOR=agent:claude` when unset.
   Other settings and hooks are kept; okay's own entries are replaced, so
-  reinstalling is idempotent. `--log-prompts` adds UserPromptSubmit.
+  reinstalling is idempotent. UserPromptSubmit runs `hook prompt` (the focus
+  reminder); `--log-prompts` makes it `hook prompt --log`.
   - `session-start` records `session.start` with id `cc-<first 8 alphanumerics
     of the harness session id>` (once), opens the chat of the same id, writes
     `OKAY_SESSION`/`OKAY_ACTOR` to `$CLAUDE_ENV_FILE`, and prints a briefing:
@@ -576,14 +600,15 @@ journal read-only and do not append.
     nothing is committed during a merge, rebase, cherry-pick or revert; a
     refusing pre-commit hook leaves the index as it was. `OKAY_NO_COMMIT=1`
     turns hook commits off. Nothing is pushed.
-  - `prompt` appends the user's prompt to the session chat with `doc.append`.
+  - `prompt` prints the focus reminder when the session is focused and, with
+    `--log`, appends the user's prompt to the session chat with `doc.append`.
   - A hook outside a project does nothing; a hook error goes to stderr with
     exit code 0.
 - **MCP.** `.mcp.json` gets server `okay` (`okay mcp`). Tools: `status`,
   `context_get`, `context_set`, `log`, `doctor`, `state_get`, `state_update`,
   `state_reset`, `task_list`, `task_open`, `task_close`, `task_claim`,
   `task_heartbeat`, `task_release`, `task_brief`, `task_context_get`,
-  `task_context_set`, `note`, `doc_list`, `doc_show`, `doc_new`,
+  `task_context_set`, `focus`, `note`, `doc_list`, `doc_show`, `doc_new`,
   `doc_close`, `doc_sync`, `backlog`, `sprint`, `chat_append`. Each call runs the
   matching CLI command, so writes are the same validated appends.
 - **Instructions.** A block between `<!-- okay-project:begin -->` and

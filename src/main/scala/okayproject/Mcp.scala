@@ -58,6 +58,11 @@ object Mcp:
       Vector("task", "context", need(j, "id"), "show")),
     Tool("task_context_set", "Rewrite the task's context: goal, done, next, decisions, open questions, files.", Vector(str("id", "task id", true), str("text", "the whole new context (markdown)", true)))(j =>
       Vector("task", "context", need(j, "id"), "set", "--", need(j, "text"))),
+    Tool("focus", "Focus a session on one task: from then on the conversation keeps the task context true, not the project context. No id: show the focus.", Vector(str("session", "session id (OKAY_SESSION)", true), str("id", "task, issue or bug id"), str("new", "title of a new task to create and focus"), Param("clear", "boolean", "end the focus")))(j =>
+      Vector("focus", "--session", need(j, "session")) ++ bool(j, "clear", "clear") ++
+        (s(j, "new") match
+          case Some(t) => Vector("--new", "--", t)
+          case None    => s(j, "id").toVector)),
     Tool("task_release", "Release a claim.", Vector(str("id", "task id", true), str("reason", "why")))(j =>
       Vector("task", "release", need(j, "id")) ++ opt(j, "reason", "reason")),
     Tool("note", "Record a decision (not chatter).", Vector(str("text", "the decision", true), Param("tags", "array", "tags")))(j =>

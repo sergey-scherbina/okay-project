@@ -34,9 +34,10 @@ class AgentsTest extends munit.FunSuite:
   test("prompt logging is opt-in and removable") {
     val cmd = Install.hookCommand(java.nio.file.Paths.get("/p"), useLauncher = false)
     val on = Install.withHooks(J.obj(), logPrompts = true, cmd)
-    assert(on.field("hooks").flatMap(_.arrField("UserPromptSubmit")).isDefined)
+    assert(J.render(on).contains("okay hook prompt --log"))
     val off = Install.withHooks(on, logPrompts = false, cmd)
-    assert(off.field("hooks").flatMap(_.arrField("UserPromptSubmit")).isEmpty)
+    assert(off.field("hooks").flatMap(_.arrField("UserPromptSubmit")).isDefined)
+    assert(!J.render(off).contains("--log"))
   }
 
   test("mcp entry is added next to other servers") {

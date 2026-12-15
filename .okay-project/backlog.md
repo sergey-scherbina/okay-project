@@ -4,7 +4,7 @@ kind: backlog
 title: Backlog
 status: open
 created: 2026-12-14T21:37:07Z
-updated: 2026-12-15T21:12:57Z
+updated: 2026-12-15T21:28:42Z
 ---
 
 - [x] snapshot-cache  Snapshot cache
@@ -35,3 +35,4 @@ updated: 2026-12-15T21:12:57Z
 - [x] journal-merge-in-git  Journal merge in git
 - [x] ci-release-binaries  Release binaries for every platform
 - [x] task-contexts  Task contexts and the okay-task subagent
+- [x] task-focus  Interactive focus on a task

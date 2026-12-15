@@ -65,6 +65,7 @@ okay doc new backlog "Backlog"
 okay task claim implement-login --next "write the test"
 okay task brief implement-login          # project context + task + its own context
 okay task context implement-login set "Done: test. Next: handler."
+okay focus implement-login               # this session now works on the task (/focus in Claude Code)
 okay state update '{"step":"tests"}'
 okay doc new bug "Crash on empty input"
 
@@ -126,7 +127,9 @@ Any new event type is a new line; old lines are never changed.
 - a short protocol block in `AGENTS.md`;
 - the `okay-task` subagent: every task has its own context, and the subagent
   starts a task from the project context plus the task context and rewrites the
-  task context before it returns.
+  task context before it returns;
+- the `/focus <task>` command: an interactive session works on one task and
+  keeps that task's context, not the project's, up to date.
 
 Coordination features borrowed from other systems live in the history too:
 task claims with heartbeats (`okay task claim|heartbeat|release`), a fact store

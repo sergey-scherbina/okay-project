@@ -21,6 +21,7 @@ object Schema:
     "task.release",
     "session.start",
     "session.end",
+    "session.focus",
     "note.add",
     "doc.put",
     "doc.append",
@@ -101,6 +102,7 @@ object Schema:
       "task" -> identifier
     ),
     "session.end" -> objectOf(Vector("session"), "session" -> identifier, "summary" -> string),
+    "session.focus" -> objectOf(Vector("session"), "session" -> identifier, "task" -> identifier),
     "note.add" -> objectOf(
       Vector("note", "text"),
       "note" -> identifier,

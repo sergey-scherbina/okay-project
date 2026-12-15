@@ -9,7 +9,7 @@ import scala.jdk.CollectionConverters.*
   * humans use it instead of editing history by hand.
   */
 object Cli:
-  val Version = "0.14.0"
+  val Version = "0.15.0"
 
   final class CliError(message: String) extends Exception(message)
 
@@ -58,7 +58,8 @@ object Cli:
     "reason",
     "bin",
     "event",
-    "message"
+    "message",
+    "session"
   )
 
   def parseArgs(args: Vector[String]): Either[String, Parsed] =
@@ -187,6 +188,7 @@ object Cli:
       case Some("hook")     => Hooks.run(p, cwd)
       case Some("mcp")      => Mcp.serve(cwd)
       case Some("commit")   => cmdCommit(p, cwd)
+      case Some("focus")    => cmdFocus(p, cwd)
       case Some("merge-driver") => cmdMergeDriver(p, cwd)
       case Some(other) => throw new CliError(s"unknown command '$other' (try 'okay help')")
 
@@ -414,12 +416,7 @@ object Cli:
   private def cmdTaskClaim(p: Parsed, cwd: Path): Unit =
     val root = project(p, cwd)
     val id = req(p.positional.drop(2).headOption, "task id")
-    val state = loadState(root)
-    if !state.tasks.contains(id) then
-      state.docs.get(id).filter(d => workKinds(d.kind) && d.status == "open").foreach { doc =>
-        checkedAppend(root, p, "task.open", J.obj("task" -> J.str(id), "title" -> J.str(doc.title)))
-        println(s"opened task $id  ${doc.title}  (from ${doc.kind} $id)")
-      }
+    taskFor(root, p, id)
     val agent = p.value("agent").getOrElse(actor(p))
     val data = J.Obj(
       Vector("task" -> J.str(id), "agent" -> J.str(agent)) ++
@@ -446,6 +443,64 @@ object Cli:
     val data = J.Obj(Vector("task" -> J.str(id)) ++ p.value("reason").map(r => "reason" -> J.str(r)))
     val event = checkedAppend(root, p, "task.release", data)
     println(s"released task $id  (${event.id})")
+
+  // --------------------------------------------------------- focus
+
+  /** Opens the task of an open issue or bug with the same id, if needed. */
+  private def taskFor(root: Path, p: Parsed, id: String): Unit =
+    val state = loadState(root)
+    if !state.tasks.contains(id) then
+      state.docs.get(id).filter(d => workKinds(d.kind) && d.status == "open") match
+        case Some(doc) =>
+          checkedAppend(root, p, "task.open", J.obj("task" -> J.str(id), "title" -> J.str(doc.title)))
+          println(s"opened task $id  ${doc.title}  (from ${doc.kind} $id)")
+        case None => ()
+
+  /** `okay focus [<id> | --new <title...> | --clear] [--session S]`: the
+    * session works on one task, so the task context (not the project context)
+    * is what it keeps true.
+    */
+  private def cmdFocus(p: Parsed, cwd: Path): Unit =
+    val root = project(p, cwd)
+    val session = p.value("session").orElse(Option(System.getenv("OKAY_SESSION")).filter(_.nonEmpty))
+      .getOrElse(throw new CliError("no session: pass --session S (the hooks export OKAY_SESSION)"))
+    val state = loadState(root)
+    val current = state.sessions.getOrElse(session, throw new CliError(s"unknown session '$session'"))
+    val arg = p.positional.drop(1).mkString(" ").trim
+    if p.flag("clear") then
+      checkedAppend(root, p, "session.focus", J.obj("session" -> J.str(session)))
+      println(s"session $session: focus cleared (back on the project context)")
+    else if !p.flag("new") && arg.isEmpty then
+      current.task match
+        case Some(t) => println(s"session $session: focused on task $t  ${state.tasks.get(t).map(_.title).getOrElse("")}")
+        case None    => println(s"session $session: no focus (the project context)")
+    else
+      if arg.isEmpty then throw new CliError("usage: okay focus <id> | --new <title...> | --clear")
+      val id =
+        if p.flag("new") then
+          val id = p.value("id").getOrElse(Util.unique(Util.slug(arg), state.allIds))
+          checkedAppend(root, p, "task.open", J.obj("task" -> J.str(id), "title" -> J.str(arg)))
+          println(s"opened task $id  $arg")
+          id
+        else
+          taskFor(root, p, arg)
+          if !loadState(root).tasks.contains(arg) then
+            throw new CliError(s"unknown task '$arg' (use --new <title> to create one)")
+          arg
+      val title = loadState(root).tasks(id).title
+      ensureTaskContext(root, p, id, title)
+      val agent = actor(p)
+      loadState(root).tasks(id).claim match
+        case Some(c) if c.agent == agent => ()
+        case Some(c) if !c.staleAt(Time.nowIso()) =>
+          println(s"warning  task $id is claimed by ${c.agent} (heartbeat ${c.heartbeat}); not claiming it")
+        case _ =>
+          checkedAppend(root, p, "task.claim", J.obj("task" -> J.str(id), "agent" -> J.str(agent), "force" -> J.bool(true)))
+          println(s"claimed task $id for $agent")
+      checkedAppend(root, p, "session.focus", J.obj("session" -> J.str(session), "task" -> J.str(id)))
+      println(s"session $session: focused on task $id")
+      println()
+      print(taskBrief(root, id))
 
   // --------------------------------------------------------- task contexts
 
@@ -1565,6 +1620,7 @@ object Cli:
       |  worktree remove <id> [--git] [--force]
       |  worktree retarget <id> <branch>
       |
+      |  focus [<id> | --new <title...> | --clear] [--session S]  work this session on one task
       |  task open <title...> [--id ID] [--worktree W] [--parent T]
       |  task close <id> [--outcome TEXT]
       |  task list [--json]

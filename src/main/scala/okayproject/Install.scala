@@ -39,6 +39,7 @@ object Install:
         if findOnPath("okay", None).isEmpty then fail("--global needs --bin PATH (no okay on PATH)")
     writeSkills(home.resolve(".claude/skills"))
     writeAgents(home.resolve(".claude/agents"))
+    writeCommands(home.resolve(".claude/commands"))
 
   private def installProject(p: Cli.Parsed, cwd: Path, bin: Option[Path], home: Path): Unit =
     val root = p.value("root").map(r => cwd.resolve(r).toAbsolutePath.normalize)
@@ -63,6 +64,7 @@ object Install:
             case None => println("warning  no okay on PATH and no local copy; rerun with --bin PATH")
       writeSkills(root.resolve(".claude/skills"))
       writeAgents(root.resolve(".claude/agents"))
+      writeCommands(root.resolve(".claude/commands"))
     else
       println(s"binary   ${global.get} (global)")
       dropOwnFile(root.resolve(launcher(root)), _ == launcherScript)
@@ -75,12 +77,17 @@ object Install:
         dropOwnFile(root.resolve(".claude/agents").resolve(relative), _.startsWith(s"---\nname: $name\n"))
       }
       writeAgents(home.resolve(".claude/agents"))
+      Skills.commands.foreach { case (relative, text) =>
+        val description = text.linesIterator.slice(1, 2).toVector
+        dropOwnFile(root.resolve(".claude/commands").resolve(relative), _.linesIterator.slice(1, 2).toVector == description)
+      }
+      writeCommands(home.resolve(".claude/commands"))
       println(s"skills   ${home.resolve(".claude/skills")} (global)")
     writeIgnore(root)
     writeMergeDrivers(root, useLauncher)
     if !p.flag("no-hooks") then
       updateJson(root.resolve(".claude/settings.json"))(withHooks(_, p.flag("log-prompts"), hookCommand(root, useLauncher)))
-      println("hooks    .claude/settings.json  SessionStart, Stop, SessionEnd" + (if p.flag("log-prompts") then ", UserPromptSubmit" else ""))
+      println("hooks    .claude/settings.json  SessionStart, Stop, SessionEnd, UserPromptSubmit" + (if p.flag("log-prompts") then " (logs prompts)" else ""))
     if !p.flag("no-mcp") then
       updateJson(root.resolve(".mcp.json"))(withMcp(_, mcpEntry(root, useLauncher)))
       println("mcp      .mcp.json  server 'okay'")
@@ -181,6 +188,15 @@ object Install:
   private def shellQuote(s: String): String =
     if s.forall(c => c.isLetterOrDigit || "/._-+".contains(c)) then s else "'" + s.replace("'", "'\\''") + "'"
 
+  /** Slash commands (`/focus`), embedded like the skills. */
+  def writeCommands(dir: Path): Unit =
+    Skills.commands.foreach { case (relative, text) =>
+      val file = dir.resolve(relative)
+      Files.createDirectories(file.getParent)
+      Files.write(file, text.getBytes(UTF_8))
+    }
+    println(s"command  $dir  ${Skills.commands.map("/" + _._1.stripSuffix(".md")).mkString(", ")}")
+
   /** Subagent definitions (`okay-task`), embedded like the skills. */
   def writeAgents(dir: Path): Unit =
     Skills.agents.foreach { case (relative, text) =>
@@ -240,7 +256,7 @@ object Install:
 
   /** Replaces okay's hook groups and keeps everything else. */
   def withHooks(settings: J, logPrompts: Boolean, command: String => String): J =
-    val ours = hookEvents ++ (if logPrompts then Vector("UserPromptSubmit" -> "prompt") else Vector.empty)
+    val ours = hookEvents :+ ("UserPromptSubmit" -> (if logPrompts then "prompt --log" else "prompt"))
     def isOurs(group: J): Boolean = J.render(group).contains("okay hook ")
     val cleaned: Vector[(String, J)] = settings.field("hooks") match
       case Some(J.Obj(fields)) =>
@@ -315,7 +331,9 @@ object Install:
        |  (`okay task context <id>`). Work each task in an `okay-task` subagent
        |  (prompt: the task id): it starts from `okay task brief <id>` (project
        |  context + task + task context) and rewrites the task context before it
-       |  returns. Doing a task yourself, follow the same steps.
+       |  returns. To work on a task interactively, `okay focus <id>` (`/focus`;
+       |  `--new "<title>"` creates it): then keep its task context true, not the
+       |  project context, until `okay focus --clear`.
        |- Work: `okay task claim <id>` before starting, `okay task heartbeat <id>`
        |  while working, `okay note` for decisions, `okay chat append <session> ...`
        |  for the raw log, `okay doc new bug|issue ...` for findings.

@@ -205,6 +205,18 @@ object Fold:
             Right(state.copy(sessions = state.sessions + (id -> session)))
           case None => err("session.end: requires 'session'")
 
+      case "session.focus" =>
+        data.strField("session") match
+          case Some(id) if !state.sessions.contains(id) => err(s"session.focus: unknown session '$id'")
+          case Some(id) if !state.sessions(id).active   => err(s"session.focus: session '$id' has ended")
+          case Some(id) =>
+            data.strField("task") match
+              case Some(t) if !state.tasks.contains(t)          => err(s"session.focus: unknown task '$t'")
+              case Some(t) if state.tasks(t).status != "open"   => err(s"session.focus: task '$t' is closed")
+              case task =>
+                Right(state.copy(sessions = state.sessions + (id -> state.sessions(id).copy(task = task))))
+          case None => err("session.focus: requires 'session'")
+
       case "note.add" =>
         data.strField("note") match
           case Some(id) if state.notes.exists(_.id == id) =>

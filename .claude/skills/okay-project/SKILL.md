@@ -64,7 +64,10 @@ Claiming an open issue or bug opens the task with the same id.
 
 Every task has its own context (`okay task context <id>`); start a task from
 `okay task brief <id>` and rewrite its context before you stop. In Claude Code,
-delegate each task to the `okay-task` subagent with the task id as the prompt.
+delegate each task to the `okay-task` subagent with the task id as the prompt,
+or focus the session on it interactively: `okay focus <id>` / `/focus <id>`
+(`--new "<title>"` creates it, `--clear` ends the focus); while focused, keep
+the task context true, not the project context.
 
 An agent session can be recorded too (the Claude Code hooks do this for you):
 
