@@ -3,7 +3,8 @@ package okayproject
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{FileAlreadyExistsException, Files, Path, StandardOpenOption}
 
-/** The append-only history file: `.okay-project/journal.jsonl`.
+/** The append-only history file: `.okay/project/journal.jsonl` (or
+  * `.okay-project/journal.jsonl` in projects made before v0.12).
   *
   * One JSON event per line. Each event carries the SHA-256 of the previous
   * raw line in `prev`, so any edit to an earlier line breaks the chain.
@@ -14,12 +15,29 @@ final case class Journal(root: Path, events: Vector[Event], lines: Vector[String
   def head: Option[Event] = events.lastOption
 
 object Journal:
-  val DirName = ".okay-project"
+  val DirName = ".okay/project"
+  val LegacyDirName = ".okay-project"
+  val DirNames: Vector[String] = Vector(DirName, LegacyDirName)
   val FileName = "journal.jsonl"
   val LockName = "journal.lock"
 
-  def dir(root: Path): Path = root.resolve(DirName)
+  /** The metadata directory of this root: the one holding a journal, else the default. */
+  def dirName(root: Path): String =
+    DirNames.find(d => Files.isRegularFile(root.resolve(d).resolve(FileName))).getOrElse(DirName)
+
+  def dir(root: Path): Path = root.resolve(dirName(root))
   def file(root: Path): Path = dir(root).resolve(FileName)
+
+  /** A stored document path that starts with a metadata directory name is
+    * relative to the metadata directory, wherever it is now; this key is the
+    * part after it, used to compare paths across a rename.
+    */
+  def docKey(stored: String): String =
+    DirNames.collectFirst { case d if stored.startsWith(d + "/") => stored.drop(d.length + 1) }.getOrElse(stored)
+
+  def docFile(root: Path, stored: String): Path =
+    if DirNames.exists(d => stored.startsWith(d + "/")) then dir(root).resolve(docKey(stored)).normalize
+    else Util.storedPath(root, stored)
 
   def findRoot(start: Path): Option[Path] =
     var current: Path = start.toAbsolutePath.normalize
@@ -31,7 +49,7 @@ object Journal:
 
   def readLines(root: Path): Either[String, Vector[String]] =
     val f = file(root)
-    if !Files.exists(f) then Left(s"no $DirName/$FileName in $root")
+    if !Files.exists(f) then Left(s"no ${dirName(root)}/$FileName in $root")
     else
       try
         val text = new String(Files.readAllBytes(f), UTF_8)
@@ -86,14 +104,16 @@ object Journal:
         case None => Fold.fold(journal.events).left.map(_.render)
     }
 
-  def init(root: Path, name: String, actor: String): Either[String, Event] =
-    if Files.exists(dir(root)) then Left(s"already initialized: ${dir(root)}")
-    else
-      try
-        Files.createDirectories(dir(root))
-        Files.createFile(file(root))
-        append(root, actor, "project.init", J.obj("name" -> J.str(name)))
-      catch case e: Exception => Left(s"cannot initialize: ${e.getMessage}")
+  def init(root: Path, name: String, actor: String, dirName: String = DirName): Either[String, Event] =
+    DirNames.find(d => Files.exists(root.resolve(d).resolve(FileName))) match
+      case Some(existing) => Left(s"already initialized: ${root.resolve(existing)}")
+      case None =>
+        try
+          val target = root.resolve(dirName)
+          Files.createDirectories(target)
+          Files.createFile(target.resolve(FileName))
+          append(root, actor, "project.init", J.obj("name" -> J.str(name)))
+        catch case e: Exception => Left(s"cannot initialize: ${e.getMessage}")
 
   /** Appends one event. `validate` sees the fresh journal and the candidate
     * event while the lock is held, so a rejected event is never written.

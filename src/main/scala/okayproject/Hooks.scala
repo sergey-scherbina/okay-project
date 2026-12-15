@@ -52,7 +52,7 @@ object Hooks:
 
     private def state(): State = Journal.loadState(root).fold(e => throw new Cli.CliError(e), identity)
 
-    /** Commits `.okay-project/` unless `OKAY_NO_COMMIT=1`; never fails the hook. */
+    /** Commits the metadata directory unless `OKAY_NO_COMMIT=1`; never fails the hook. */
     def commit(message: String): Unit =
       if !Option(System.getenv("OKAY_NO_COMMIT")).contains("1") then
         Git.commitHistory(root, message).left.foreach(e => Console.err.println(s"okay hook: commit skipped: $e"))
@@ -81,7 +81,10 @@ object Hooks:
       line(s"(`okay chat append $sid \"...\"`). Claim tasks before working on them")
       line("(`okay task claim <id>`), record decisions with `okay note`, and before you")
       line("finish rewrite the context (`okay context set --file <path>`) so it is true")
-      line("at the end of this session. Use `.okay-project/bin/okay` if `okay` is not on PATH.")
+      val launcher = Install.launcher(root)
+      if Files.isRegularFile(root.resolve(launcher)) then
+        line(s"at the end of this session. Use `$launcher` if `okay` is not on PATH.")
+      else line("at the end of this session.")
       st.docs.values.find(d => d.kind == "context" && d.status == "open").foreach { d =>
         line()
         line("## Context")

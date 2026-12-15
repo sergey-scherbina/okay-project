@@ -58,12 +58,12 @@ object Git:
   private val inProgress =
     Vector("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "sequencer")
 
-  /** Commits `.okay-project/` and nothing else. `Right(None)` when there is
+  /** Commits the metadata directory (`.okay/project/`) and nothing else. `Right(None)` when there is
     * nothing to commit; a failure (not a repo, a merge in progress, a refusing
     * pre-commit hook) leaves the index as it was.
     */
   def commitHistory(root: Path, message: String): Either[String, Option[String]] =
-    val dir = Journal.DirName
+    val dir = Journal.dirName(root)
     if !exec(root, "rev-parse", "--git-dir").ok then Left("not a git repository")
     else
       val busy = inProgress.find { marker =>

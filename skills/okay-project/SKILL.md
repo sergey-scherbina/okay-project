@@ -1,22 +1,23 @@
 ---
 name: okay-project
-description: Work with a project whose history lives in .okay-project/journal.jsonl - read its state, log, tasks, sessions, notes and git worktrees, and append events through the okay CLI. Use when a project has a .okay-project directory, when asked to record work in project history, or when coordinating several agents on one workspace.
+description: Work with a project whose history lives in .okay/project/journal.jsonl - read its state, log, tasks, sessions, notes and git worktrees, and append events through the okay CLI. Use when a project has a .okay-project directory, when asked to record work in project history, or when coordinating several agents on one workspace.
 ---
 
 # okay-project
 
-A project is its history. `.okay-project/journal.jsonl` is an append-only log
+A project is its history. `.okay/project/journal.jsonl` is an append-only log
 of events; the current state is the fold of that log. The `okay` CLI is the
 only writer. Never edit the journal by hand.
 
 ## Find the project and the binary
 
 From the working directory, the project root is the nearest ancestor with
-`.okay-project/journal.jsonl`. `okay` searches upward automatically; pass
-`--root DIR` to point elsewhere.
+`.okay/project/journal.jsonl` (older projects, and okay-project itself, use
+`.okay-project/`). `okay` searches upward automatically; pass `--root DIR` to
+point elsewhere.
 
-If `okay` is not on PATH, use the project launcher `.okay-project/bin/okay`:
-it runs the global `okay` when there is one, otherwise the project-local copy.
+`okay` is normally installed globally. A project installed in launcher mode has
+`<dir>/bin/okay`, which runs the global `okay` or else a project-local copy.
 The same operations are available as MCP tools (`okay mcp`, server `okay`).
 
 ```bash
@@ -94,7 +95,7 @@ Ids are stable and readable (`api-feature-login`, `fix-login-redirect`). Use
 
 ## Documents
 
-Backlog, sprint, issues and specs are markdown files under `.okay-project/`,
+Backlog, sprint, issues and specs are markdown files under `.okay/project/`,
 and every version is in the history.
 
 ```bash
@@ -153,8 +154,9 @@ okay context set --file <new-state.md>   # the end result of a session
 ## Wiring a project for agents
 
 ```bash
-okay install                  # launcher, skills, hooks, MCP, AGENTS.md block
-okay install --bin ./okay     # also copy a local binary (no global okay)
+okay install                  # hooks, MCP, AGENTS.md block; uses the global okay
+okay install --launcher       # committed launcher + project skills instead
+okay install --bin ./okay     # launcher mode with a local binary (no global okay)
 okay install --plugins        # connect sergey-scherbina/agent-plugins
 okay install --global --bin ./okay   # binary to ~/.local/bin, skills to ~/.claude/skills
 ```
@@ -167,12 +169,12 @@ document.
 
 ## Git
 
-Everything under `.okay-project/` is project state and belongs in git (only
+Everything under `.okay/project/` is project state and belongs in git (only
 `journal.lock` and `bin/okay-local` are ignored). The session hooks commit it at
 session start (leftovers) and end; commit it yourself at any point with:
 
 ```bash
-okay commit                      # commits .okay-project/ and nothing else
+okay commit                      # commits .okay/project/ and nothing else
 okay commit --message "..."
 ```
 

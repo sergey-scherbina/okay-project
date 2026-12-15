@@ -9,7 +9,7 @@ import scala.jdk.CollectionConverters.*
   * humans use it instead of editing history by hand.
   */
 object Cli:
-  val Version = "0.11.0"
+  val Version = "0.12.0"
 
   final class CliError(message: String) extends Exception(message)
 
@@ -192,7 +192,8 @@ object Cli:
     val name = p
       .value("name")
       .getOrElse(Option(root.getFileName).map(_.toString).filter(_.nonEmpty).getOrElse("project"))
-    val event = orFail(Journal.init(root, name, actor(p)))
+    val dirName = if p.flag("legacy-dir") then Journal.LegacyDirName else Journal.DirName
+    val event = orFail(Journal.init(root, name, actor(p), dirName))
     println(s"initialized $root")
     println(s"  project  $name")
     println(s"  journal  ${Util.relPath(root, Journal.file(root))}")
@@ -435,7 +436,7 @@ object Cli:
 
   // ------------------------------------------------------------------ git
 
-  /** Commits the project state (`.okay-project/`) to git, and nothing else. */
+  /** Commits the project state (the metadata directory) to git, and nothing else. */
   private def cmdCommit(p: Parsed, cwd: Path): Unit =
     val root = project(p, cwd)
     val journal = loadJournal(root)
@@ -443,8 +444,8 @@ object Cli:
       s"okay: project history (${journal.events.size} events, head ${journal.head.map(_.id).getOrElse("-")})"
     }
     Git.commitHistory(root, message) match
-      case Right(Some(hash)) => println(s"committed ${Journal.DirName}  $hash")
-      case Right(None)       => println(s"nothing to commit in ${Journal.DirName}")
+      case Right(Some(hash)) => println(s"committed ${Journal.dirName(root)}  $hash")
+      case Right(None)       => println(s"nothing to commit in ${Journal.dirName(root)}")
       case Left(error)       => throw new CliError(s"commit: $error")
 
   // ------------------------------------------------------------- fact store
@@ -558,15 +559,16 @@ object Cli:
       else Util.unique(Util.slug(title), state.allIds)
     }
     val path = kind match
-      case "backlog" => s"${Journal.DirName}/backlog.md"
-      case "sprint"  => s"${Journal.DirName}/sprint.md"
-      case "context" => s"${Journal.DirName}/context.md"
-      case "chat"    => s"${Journal.DirName}/chats/$id.md"
-      case "issue"   => s"${Journal.DirName}/issues/$id.md"
-      case "bug"     => s"${Journal.DirName}/bugs/$id.md"
-      case _         => s"${Journal.DirName}/specs/$id.md"
-    val file = Util.storedPath(root, path)
-    val ownedByArchived = state.docs.values.exists(d => d.path == path && d.status == "archived")
+      case "backlog" => s"${Journal.dirName(root)}/backlog.md"
+      case "sprint"  => s"${Journal.dirName(root)}/sprint.md"
+      case "context" => s"${Journal.dirName(root)}/context.md"
+      case "chat"    => s"${Journal.dirName(root)}/chats/$id.md"
+      case "issue"   => s"${Journal.dirName(root)}/issues/$id.md"
+      case "bug"     => s"${Journal.dirName(root)}/bugs/$id.md"
+      case _         => s"${Journal.dirName(root)}/specs/$id.md"
+    val file = Journal.docFile(root, path)
+    val ownedByArchived =
+      state.docs.values.exists(d => Journal.docKey(d.path) == Journal.docKey(path) && d.status == "archived")
     if Files.exists(file) && !ownedByArchived then throw new CliError(s"file already exists: $file")
     val data = J.obj(
       "doc" -> J.str(id),
@@ -763,7 +765,7 @@ object Cli:
     val raw = req(p.positional.drop(2).headOption, "source journal or project")
     val source = cwd.resolve(raw).toAbsolutePath.normalize
     val journalPath =
-      if Files.isDirectory(source) then source.resolve(Journal.DirName).resolve(Journal.FileName)
+      if Files.isDirectory(source) then Journal.file(source)
       else source
     val dryRun = p.flag("dry-run")
     val report = orFail(Journal.merge(root, journalPath, dryRun, actor(p)))
@@ -800,7 +802,7 @@ object Cli:
 
     // Docs already in the history: is the file newer than the recorded body?
     state.docs.values.filter(_.status != "archived").toVector.sortBy(_.id).foreach { doc =>
-      val file = Util.storedPath(root, doc.path)
+      val file = Journal.docFile(root, doc.path)
       if !Files.exists(file) then changes += s"missing   ${doc.id}  ${doc.path}"
       else
         val parsed = Markdown.parse(readText(file))
@@ -818,8 +820,8 @@ object Cli:
     }
 
     // Markdown files that are not part of the history yet.
-    val knownPaths = state.docs.values.map(_.path).toSet
-    val metadata = root.resolve(Journal.DirName)
+    val knownPaths = state.docs.values.map(d => Journal.docKey(d.path)).toSet
+    val metadata = Journal.dir(root)
     val candidates =
       listMarkdown(metadata.resolve("issues")).map(path => "issue" -> path) ++
         listMarkdown(metadata.resolve("bugs")).map(path => "bug" -> path) ++
@@ -831,7 +833,7 @@ object Cli:
           "context" -> metadata.resolve("context.md")
         ).filter { case (_, path) => Files.exists(path) }
     candidates
-      .filter { case (_, path) => !knownPaths(Util.relPath(root, path)) }
+      .filter { case (_, path) => !knownPaths(Journal.docKey(Util.relPath(root, path))) }
       .foreach { case (kind, path) =>
         changes += s"new       $kind  ${Util.relPath(root, path)}"
       }
@@ -841,7 +843,7 @@ object Cli:
     if check then pending
     else
       state.docs.values.filter(_.status != "archived").toVector.sortBy(_.id).foreach { doc =>
-        val file = Util.storedPath(root, doc.path)
+        val file = Journal.docFile(root, doc.path)
         if Files.exists(file) then
           val parsed = Markdown.parse(readText(file))
           val body = Markdown.cleanBody(parsed.body)
@@ -857,7 +859,7 @@ object Cli:
       candidates.foreach { case (kind, path) =>
         val relative = Util.relPath(root, path)
         val current = loadState(root)
-        if !current.docs.values.exists(_.path == relative) then
+        if !current.docs.values.exists(d => Journal.docKey(d.path) == Journal.docKey(relative)) then
           val parsed = Markdown.parse(readText(path))
           val title = parsed
             .get("title")
@@ -1064,7 +1066,7 @@ object Cli:
           "doc" -> J.str("context"),
           "kind" -> J.str("context"),
           "title" -> J.str("Project context"),
-          "path" -> J.str(s"${Journal.DirName}/context.md"),
+          "path" -> J.str(s"${Journal.dirName(root)}/context.md"),
           "body" -> J.str(body)
         )
         val event = checkedAppend(root, p, "doc.put", data)
@@ -1088,9 +1090,9 @@ object Cli:
       Util.unique(Util.slug(rawTitle), state.allIds)
     }
     val title = if rawTitle.nonEmpty then rawTitle else id
-    val path = s"${Journal.DirName}/chats/$id.md"
-    if Files.exists(Util.storedPath(root, path)) then
-      throw new CliError(s"file already exists: ${Util.storedPath(root, path)}")
+    val path = s"${Journal.dirName(root)}/chats/$id.md"
+    if Files.exists(Journal.docFile(root, path)) then
+      throw new CliError(s"file already exists: ${Journal.docFile(root, path)}")
     val data = J.obj(
       "doc" -> J.str(id),
       "kind" -> J.str("chat"),
@@ -1138,7 +1140,7 @@ object Cli:
     ) ++ doc.outcome.map(outcome => "outcome" -> outcome)
 
   private def writeDoc(root: Path, doc: Doc): Unit =
-    val file = Util.storedPath(root, doc.path)
+    val file = Journal.docFile(root, doc.path)
     Option(file.getParent).foreach(parent => Files.createDirectories(parent))
     Files.write(file, Markdown.render(docFrontmatter(doc), doc.body).getBytes(UTF_8))
 
@@ -1318,7 +1320,7 @@ object Cli:
       |usage: okay <command> [options]
       |
       |commands:
-      |  init [--name N]                         create .okay-project in the directory
+      |  init [--name N] [--legacy-dir]          create .okay/project (or .okay-project) here
       |  status [--json]                         current state, derived from history
       |  log [--limit N] [--type PREFIX] [--json] recent events
       |  doctor [--json]                        verify history and recorded paths
@@ -1386,7 +1388,7 @@ object Cli:
       |                                         wire okay into this project for agents
       |  hook session-start|stop|session-end   Claude Code hook entry points (stdin JSON)
       |  mcp                                    MCP server over stdio
-      |  commit [--message M]                   commit .okay-project/ (only) to git
+      |  commit [--message M]                   commit the metadata directory (only) to git
       |
       |  session start <agent> [--id ID] [--task T]
       |  session end <id> [--summary TEXT]

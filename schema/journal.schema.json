@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://okay-project.dev/schema/journal.schema.json",
   "title": "okay-project journal event",
-  "description": "One event line of .okay-project/journal.jsonl.",
+  "description": "One event line of .okay/project/journal.jsonl.",
   "type": "object",
   "required": [
     "seq",

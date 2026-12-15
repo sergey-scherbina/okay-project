@@ -1,6 +1,6 @@
 ---
 name: okay-context
-description: Run a work session in an okay-project with its two-layer context - read the compact canonical context, keep a raw per-session chat log, and rewrite the context as the session's end result. Use when a project has .okay-project/context.md, when logging a session, or when asked what the project's current state is.
+description: Run a work session in an okay-project with its two-layer context - read the compact canonical context, keep a raw per-session chat log, and rewrite the context as the session's end result. Use when a project has .okay/project/context.md, when logging a session, or when asked what the project's current state is.
 ---
 
 # okay-context
@@ -9,8 +9,8 @@ An okay-project keeps context in two layers:
 
 | layer | where | nature |
 |-------|-------|--------|
-| raw session log | `.okay-project/chats/<session>.md` | one per session, append-only, unfiltered |
-| canonical context | `.okay-project/context.md` | exactly one, compact, always the latest correct state |
+| raw session log | `.okay/project/chats/<session>.md` | one per session, append-only, unfiltered |
+| canonical context | `.okay/project/context.md` | exactly one, compact, always the latest correct state |
 
 The chat log records **what happened**. The context records **what is true now**.
 Never mix them: the context is rewritten, the chat is appended.

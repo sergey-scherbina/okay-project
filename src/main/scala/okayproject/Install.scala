@@ -5,18 +5,18 @@ import java.nio.file.{Files, Path, Paths, StandardCopyOption}
 
 /** `okay install`: makes a project usable by agents.
   *
-  * The binary is the global `okay` on PATH when there is one; otherwise a
-  * project-local copy under `.okay-project/bin/`. The committed launcher
-  * `.okay-project/bin/okay` picks between them, and every hook, MCP entry and
-  * skill points at the launcher, so a fresh clone works either way. Skills are
-  * installed from the binary itself (`Skills`), so they always match it.
+  * Two modes. **Global** (the default when `okay` is on PATH): hooks and the MCP
+  * entry call `okay` itself and the skills live in `~/.claude/skills`; nothing
+  * binary is kept in the project. **Launcher** (`--launcher`, `--bin PATH`, or
+  * no global `okay`): a committed `<dir>/bin/okay` runs the global `okay`, else
+  * the project-local copy `<dir>/bin/okay-local`, and the skills are written to
+  * `.claude/skills/` from the binary itself (`Skills`).
   */
 object Install:
-  val Launcher: String = s"${Journal.DirName}/bin/okay"
-  val LocalBinary: String = s"${Journal.DirName}/bin/okay-local"
+  def launcher(root: Path): String = s"${Journal.dirName(root)}/bin/okay"
+  def localBinary(root: Path): String = s"${Journal.dirName(root)}/bin/okay-local"
   val PluginsUrl = "https://github.com/sergey-scherbina/agent-plugins"
   val PluginsDir = ".agents/plugins"
-  private val HookMarker = s"$Launcher hook"
   private val BlockBegin = "<!-- okay-project:begin -->"
   private val BlockEnd = "<!-- okay-project:end -->"
 
@@ -27,7 +27,7 @@ object Install:
     val bin = p.value("bin").map(b => cwd.resolve(b).toAbsolutePath.normalize)
     bin.foreach(b => if !Files.isRegularFile(b) then fail(s"no such binary: $b"))
     if p.flag("global") then installGlobal(home, bin)
-    else installProject(p, cwd, bin)
+    else installProject(p, cwd, bin, home)
 
   private def installGlobal(home: Path, bin: Option[Path]): Unit =
     bin match
@@ -39,35 +39,70 @@ object Install:
         if findOnPath("okay", None).isEmpty then fail("--global needs --bin PATH (no okay on PATH)")
     writeSkills(home.resolve(".claude/skills"))
 
-  private def installProject(p: Cli.Parsed, cwd: Path, bin: Option[Path]): Unit =
+  private def installProject(p: Cli.Parsed, cwd: Path, bin: Option[Path], home: Path): Unit =
     val root = p.value("root").map(r => cwd.resolve(r).toAbsolutePath.normalize)
       .orElse(Journal.findRoot(cwd))
       .getOrElse(cwd)
     if !Files.isRegularFile(Journal.file(root)) then
       val name = Option(root.getFileName).map(_.toString).getOrElse("project")
-      Journal.init(root, name, Cli.actor(p)).fold(fail, _ => println(s"init     $root"))
-    writeLauncher(root)
-    val global = findOnPath("okay", Some(root.resolve(s"${Journal.DirName}/bin")))
-    bin match
-      case Some(b) =>
-        copyExecutable(b, root.resolve(LocalBinary))
-        println(s"binary   $LocalBinary (local copy)")
-      case None =>
-        global match
-          case Some(g) => println(s"binary   $g (global)")
-          case None if Files.isRegularFile(root.resolve(LocalBinary)) => println(s"binary   $LocalBinary (local copy)")
-          case None => println("warning  no okay on PATH and no local copy; rerun with --bin PATH")
+      val dirName = if p.flag("legacy-dir") then Journal.LegacyDirName else Journal.DirName
+      Journal.init(root, name, Cli.actor(p), dirName).fold(fail, _ => println(s"init     $root/$dirName"))
+    val global = findOnPath("okay", Some(root.resolve(s"${Journal.dirName(root)}/bin")))
+    val useLauncher = p.flag("launcher") || bin.isDefined || global.isEmpty
+    if useLauncher then
+      writeLauncher(root)
+      bin match
+        case Some(b) =>
+          copyExecutable(b, root.resolve(localBinary(root)))
+          println(s"binary   ${localBinary(root)} (local copy)")
+        case None =>
+          global match
+            case Some(g) => println(s"binary   $g (global, through the launcher)")
+            case None if Files.isRegularFile(root.resolve(localBinary(root))) => println(s"binary   ${localBinary(root)} (local copy)")
+            case None => println("warning  no okay on PATH and no local copy; rerun with --bin PATH")
+      writeSkills(root.resolve(".claude/skills"))
+    else
+      println(s"binary   ${global.get} (global)")
+      dropOwnFile(root.resolve(launcher(root)), _ == launcherScript)
+      Skills.files.foreach { case (relative, _) =>
+        val name = relative.takeWhile(_ != '/')
+        dropOwnFile(root.resolve(".claude/skills").resolve(relative), _.startsWith(s"---\nname: $name\n"))
+      }
+      println(s"skills   ${home.resolve(".claude/skills")} (global)")
     writeIgnore(root)
-    writeSkills(root.resolve(".claude/skills"))
     if !p.flag("no-hooks") then
-      updateJson(root.resolve(".claude/settings.json"))(withHooks(_, p.flag("log-prompts")))
+      updateJson(root.resolve(".claude/settings.json"))(withHooks(_, p.flag("log-prompts"), hookCommand(root, useLauncher)))
       println("hooks    .claude/settings.json  SessionStart, Stop, SessionEnd" + (if p.flag("log-prompts") then ", UserPromptSubmit" else ""))
     if !p.flag("no-mcp") then
-      updateJson(root.resolve(".mcp.json"))(withMcp)
+      updateJson(root.resolve(".mcp.json"))(withMcp(_, mcpEntry(root, useLauncher)))
       println("mcp      .mcp.json  server 'okay'")
     if p.flag("plugins") then connectPlugins(root)
-    val agents = writeAgentsBlock(root, Files.isDirectory(root.resolve(PluginsDir)))
+    val agents = writeAgentsBlock(root, Files.isDirectory(root.resolve(PluginsDir)), useLauncher)
     println(s"agents   $agents")
+
+  /** Drops a file okay itself wrote (recognised by `ours`: the launcher by its
+    * exact text, a skill by its own name in the frontmatter) and, if that leaves
+    * it empty, the one directory that held it. Anything else is left alone.
+    */
+  private def dropOwnFile(file: Path, ours: String => Boolean): Unit =
+    if Files.isRegularFile(file) && ours(readText(file)) then
+      Files.delete(file)
+      val parent = file.getParent
+      val empty = { val s = Files.list(parent); try !s.iterator().hasNext finally s.close() }
+      if empty then Files.delete(parent)
+
+  def hookCommand(root: Path, useLauncher: Boolean): String => String =
+    name =>
+      if useLauncher then s"\"$$CLAUDE_PROJECT_DIR\"/${launcher(root)} hook $name"
+      else s"okay hook $name || true"
+
+  def mcpEntry(root: Path, useLauncher: Boolean): J =
+    if useLauncher then
+      J.obj(
+        "command" -> J.str("sh"),
+        "args" -> J.arr(J.str("-c"), J.str(s"exec \"$${CLAUDE_PROJECT_DIR:-.}\"/${launcher(root)} mcp"))
+      )
+    else J.obj("command" -> J.str("okay"), "args" -> J.arr(J.str("mcp")))
 
   // ------------------------------------------------------------------ files
 
@@ -93,15 +128,15 @@ object Install:
       |""".stripMargin
 
   private def writeLauncher(root: Path): Unit =
-    val file = root.resolve(Launcher)
+    val file = root.resolve(launcher(root))
     Files.createDirectories(file.getParent)
     Files.write(file, launcherScript.getBytes(UTF_8))
     chmodX(file)
-    println(s"launcher $Launcher")
+    println(s"launcher ${launcher(root)}")
 
   private def writeIgnore(root: Path): Unit =
-    val file = root.resolve(s"${Journal.DirName}/.gitignore")
-    // Everything else under .okay-project/ is project state and is committed.
+    val file = Journal.dir(root).resolve(".gitignore")
+    // Everything else in the metadata directory is project state and is committed.
     val wanted = Vector("bin/okay-local", "journal.lock")
     val retired = Set("snapshot.json", ".hook-state/")
     val existing = if Files.exists(file) then readText(file).split("\n").toVector else Vector.empty
@@ -159,9 +194,9 @@ object Install:
     Vector("SessionStart" -> "session-start", "Stop" -> "stop", "SessionEnd" -> "session-end")
 
   /** Replaces okay's hook groups and keeps everything else. */
-  def withHooks(settings: J, logPrompts: Boolean): J =
+  def withHooks(settings: J, logPrompts: Boolean, command: String => String): J =
     val ours = hookEvents ++ (if logPrompts then Vector("UserPromptSubmit" -> "prompt") else Vector.empty)
-    def isOurs(group: J): Boolean = J.render(group).contains(HookMarker)
+    def isOurs(group: J): Boolean = J.render(group).contains("okay hook ")
     val cleaned: Vector[(String, J)] = settings.field("hooks") match
       case Some(J.Obj(fields)) =>
         fields
@@ -179,7 +214,7 @@ object Install:
         "hooks" -> J.arr(
           J.obj(
             "type" -> J.str("command"),
-            "command" -> J.str(s"\"$$CLAUDE_PROJECT_DIR\"/$Launcher hook $name"),
+            "command" -> J.str(command(name)),
             "timeout" -> J.num(30)
           )
         )
@@ -196,12 +231,8 @@ object Install:
     val withActor = if env.field("OKAY_ACTOR").isDefined then env else withField(env, "OKAY_ACTOR", J.str("agent:claude"))
     withField(withField(settings, "env", withActor), "hooks", J.Obj(hooks))
 
-  def withMcp(config: J): J =
+  def withMcp(config: J, okay: J): J =
     val servers = config.field("mcpServers").getOrElse(J.Obj(Vector.empty))
-    val okay = J.obj(
-      "command" -> J.str("sh"),
-      "args" -> J.arr(J.str("-c"), J.str(s"exec \"$${CLAUDE_PROJECT_DIR:-.}\"/$Launcher mcp"))
-    )
     withField(config, "mcpServers", withField(servers, "okay", okay))
 
   // ---------------------------------------------------------------- plugins
@@ -220,17 +251,18 @@ object Install:
 
   // ------------------------------------------------------------- AGENTS.md
 
-  def agentsBlock(plugins: Boolean): String =
+  def agentsBlock(plugins: Boolean, dir: String = Journal.DirName, useLauncher: Boolean = false): String =
     val pluginLine =
       if plugins then
         "\n- Process skills (scrumban, bugs, policy, multi-agent, spec-dev, ...) are in\n  `.agents/plugins/`; read `.agents/plugins/AGENTS.md` for the index. Record\n  their artefacts in okay: boards -> backlog/sprint, BUGS.md -> `bug` docs,\n  claim files -> `okay task claim`, facts -> `okay state` (the only fact store).\n"
       else "\n"
+    val via = if useLauncher then s", `$dir/bin/okay` when `okay` is not on PATH" else ""
     s"""$BlockBegin
        |## Project history (okay-project)
        |
-       |The plan, context and history of this project live in `.okay-project/` and
-       |are written only through `okay` (the CLI, `.okay-project/bin/okay` when `okay`
-       |is not on PATH, or the `okay` MCP server). Skills: `okay-project`, `okay-context`.
+       |The plan, context and history of this project live in `$dir/` and
+       |are written only through `okay` (the CLI$via, or the `okay` MCP server).
+       |Skills: `okay-project`, `okay-context`.
        |
        |- Start: `okay context`, `okay sprint`, `okay state` (the SessionStart hook
        |  prints them and opens your chat log).
@@ -239,16 +271,16 @@ object Install:
        |  for the raw log, `okay doc new bug|issue ...` for findings.
        |- Finish: `okay task close`, `okay doc close`, then rewrite the context with
        |  `okay context set --file <path>`.
-       |- All of `.okay-project/` is project state and is committed (`okay commit`;
+       |- All of `$dir/` is project state and is committed (`okay commit`;
        |  the session hooks do it at start and end).
-       |- Never edit `.okay-project/journal.jsonl` by hand.""".stripMargin + pluginLine + BlockEnd
+       |- Never edit `$dir/journal.jsonl` by hand.""".stripMargin + pluginLine + BlockEnd
 
   /** Writes or replaces the okay block in AGENTS.md (or CLAUDE.md). */
-  private def writeAgentsBlock(root: Path, plugins: Boolean): String =
+  private def writeAgentsBlock(root: Path, plugins: Boolean, useLauncher: Boolean): String =
     val agents = root.resolve("AGENTS.md")
     val claude = root.resolve("CLAUDE.md")
     val file = if Files.exists(agents) || !Files.exists(claude) then agents else claude
-    val block = agentsBlock(plugins)
+    val block = agentsBlock(plugins, Journal.dirName(root), useLauncher)
     val text = if Files.exists(file) then readText(file) else ""
     val begin = text.indexOf(BlockBegin)
     val end = text.indexOf(BlockEnd)

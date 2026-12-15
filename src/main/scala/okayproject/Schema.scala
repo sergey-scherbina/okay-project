@@ -139,7 +139,7 @@ object Schema:
       "$schema" -> J.str("https://json-schema.org/draft/2020-12/schema"),
       "$id" -> J.str("https://okay-project.dev/schema/journal.schema.json"),
       "title" -> J.str("okay-project journal event"),
-      "description" -> J.str("One event line of .okay-project/journal.jsonl."),
+      "description" -> J.str("One event line of .okay/project/journal.jsonl."),
       "type" -> J.str("object"),
       "required" -> J.arr(
         J.str("seq"),

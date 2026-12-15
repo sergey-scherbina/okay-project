@@ -16,12 +16,15 @@ class AgentsTest extends munit.FunSuite:
     val foreign = J.parse(
       """{"model":"x","env":{"A":"1"},"hooks":{"Stop":[{"hooks":[{"type":"command","command":"other"}]}]}}"""
     ).toOption.get
-    val once = Install.withHooks(foreign, logPrompts = false)
-    val twice = Install.withHooks(once, logPrompts = false)
+    val cmd = Install.hookCommand(java.nio.file.Paths.get("/p"), useLauncher = false)
+    val once = Install.withHooks(foreign, logPrompts = false, cmd)
+    val twice = Install.withHooks(once, logPrompts = false, cmd)
     assertEquals(twice, once)
     val rendered = J.render(once)
     assert(rendered.contains("\"command\":\"other\""))
-    assert(rendered.contains(".okay-project/bin/okay hook session-start"))
+    assert(rendered.contains("okay hook session-start || true"))
+    val legacy = Install.withHooks(once, logPrompts = false, Install.hookCommand(java.nio.file.Paths.get("/p"), useLauncher = true))
+    assertEquals(legacy.field("hooks").flatMap(_.arrField("Stop")).get.size, 2)
     assertEquals(once.field("env").flatMap(_.strField("OKAY_ACTOR")), Some("agent:claude"))
     assertEquals(once.field("env").flatMap(_.strField("A")), Some("1"))
     val stops = once.field("hooks").flatMap(_.arrField("Stop")).get
@@ -29,14 +32,16 @@ class AgentsTest extends munit.FunSuite:
   }
 
   test("prompt logging is opt-in and removable") {
-    val on = Install.withHooks(J.obj(), logPrompts = true)
+    val cmd = Install.hookCommand(java.nio.file.Paths.get("/p"), useLauncher = false)
+    val on = Install.withHooks(J.obj(), logPrompts = true, cmd)
     assert(on.field("hooks").flatMap(_.arrField("UserPromptSubmit")).isDefined)
-    val off = Install.withHooks(on, logPrompts = false)
+    val off = Install.withHooks(on, logPrompts = false, cmd)
     assert(off.field("hooks").flatMap(_.arrField("UserPromptSubmit")).isEmpty)
   }
 
   test("mcp entry is added next to other servers") {
-    val cfg = Install.withMcp(J.parse("""{"mcpServers":{"x":{"command":"y"}}}""").toOption.get)
+    val root = java.nio.file.Paths.get("/p")
+    val cfg = Install.withMcp(J.parse("""{"mcpServers":{"x":{"command":"y"}}}""").toOption.get, Install.mcpEntry(root, useLauncher = true))
     val servers = cfg.field("mcpServers").get
     assert(servers.field("x").isDefined)
     assert(J.render(servers.field("okay").get).contains("bin/okay mcp"))
@@ -45,16 +50,16 @@ class AgentsTest extends munit.FunSuite:
   test("install wires a project and can be rerun") {
     val root = tempProject()
     Files.write(root.resolve("AGENTS.md"), "# Mine\n\nkeep me\n".getBytes(UTF_8))
-    val first = okay(root, "install")
+    val first = okay(root, "install", "--launcher")
     assertEquals(first._1, 0, first._3)
-    assertEquals(okay(root, "install")._1, 0)
-    assert(Files.isExecutable(root.resolve(Install.Launcher)))
+    assertEquals(okay(root, "install", "--launcher")._1, 0)
+    assert(Files.isExecutable(root.resolve(Install.launcher(root))))
     assert(Files.exists(root.resolve(".claude/skills/okay-project/SKILL.md")))
     assert(Files.exists(root.resolve(".mcp.json")))
     val agents = new String(Files.readAllBytes(root.resolve("AGENTS.md")), UTF_8)
     assert(agents.startsWith("# Mine\n\nkeep me\n"))
     assertEquals(agents.split("okay-project:begin", -1).length, 2)
-    val ignore = new String(Files.readAllBytes(root.resolve(".okay-project/.gitignore")), UTF_8)
+    val ignore = new String(Files.readAllBytes(Journal.dir(root).resolve(".gitignore")), UTF_8)
     assert(ignore.contains("bin/okay-local"))
   }
 
@@ -103,12 +108,12 @@ class AgentsTest extends munit.FunSuite:
     assert(!Journal.loadState(root).toOption.get.sessions("cc-abcdef12").active)
   }
 
-  test("commit takes .okay-project only and leaves other staged work alone") {
+  test("commit takes the metadata directory only and leaves other staged work alone") {
     val root = Files.createTempDirectory("okay-commit")
     def git(args: String*) = Git.exec(root, (Seq("-c", "user.email=t@t", "-c", "user.name=t") ++ args)*)
     assert(git("init", "-q").ok)
     assertEquals(Cli.capture(Vector("init", "--root", root.toString), root)._1, 0)
-    assertEquals(okay(root, "install")._1, 0)
+    assertEquals(okay(root, "install", "--launcher")._1, 0)
     Files.write(root.resolve("work.txt"), "wip".getBytes(UTF_8))
     assert(git("add", "work.txt").ok)
     assert(git("commit", "-q", "--allow-empty", "-m", "base").ok)
@@ -118,10 +123,47 @@ class AgentsTest extends munit.FunSuite:
     val done = okay(root, "commit", "--message", "history")
     assertEquals(done._1, 0, done._3)
     val files = git("show", "--name-only", "--format=", "HEAD").out.split("\n").toSet
-    assert(files.contains(".okay-project/journal.jsonl"), files.toString)
-    assert(files.contains(".okay-project/snapshot.json"), files.toString)
+    assert(files.contains(".okay/project/journal.jsonl"), files.toString)
+    assert(files.contains(".okay/project/snapshot.json"), files.toString)
     assert(!files.contains("other.txt"))
     assert(git("diff", "--cached", "--name-only").out.contains("other.txt"))
     assert(okay(root, "commit")._2.contains("nothing to commit"))
+  }
+
+  test("global mode calls okay directly and keeps no launcher or skills in the project") {
+    val root = Files.createTempDirectory("okay-global")
+    assertEquals(Install.mcpEntry(root, useLauncher = false), J.obj("command" -> J.str("okay"), "args" -> J.arr(J.str("mcp"))))
+    assertEquals(Install.hookCommand(root, useLauncher = false)("stop"), "okay hook stop || true")
+    val block = Install.agentsBlock(plugins = false, ".okay/project", useLauncher = false)
+    assert(block.contains("`.okay/project/`"))
+    assert(!block.contains("bin/okay"))
+  }
+
+  test("new projects use .okay/project; --legacy-dir and old projects keep .okay-project") {
+    val fresh = Files.createTempDirectory("okay-layout")
+    assertEquals(Cli.capture(Vector("init", "--root", fresh.toString), fresh)._1, 0)
+    assert(Files.isRegularFile(fresh.resolve(".okay/project/journal.jsonl")))
+    assertEquals(Journal.dirName(fresh), ".okay/project")
+    val legacy = Files.createTempDirectory("okay-layout")
+    assertEquals(Cli.capture(Vector("init", "--root", legacy.toString, "--legacy-dir"), legacy)._1, 0)
+    assertEquals(Journal.dirName(legacy), ".okay-project")
+    assertEquals(Journal.findRoot(legacy.resolve(".")), Some(legacy.toAbsolutePath.normalize))
+    assert(Cli.capture(Vector("init", "--root", legacy.toString), legacy)._1 != 0)
+  }
+
+  test("renaming .okay-project to .okay/project keeps every document without new events") {
+    val root = Files.createTempDirectory("okay-move")
+    assertEquals(Cli.capture(Vector("init", "--root", root.toString, "--legacy-dir"), root)._1, 0)
+    assertEquals(okay(root, "doc", "new", "issue", "Moved issue")._1, 0)
+    assertEquals(okay(root, "context", "set", "ctx")._1, 0)
+    Files.createDirectories(root.resolve(".okay"))
+    Files.move(root.resolve(".okay-project"), root.resolve(".okay/project"))
+    val events = Journal.parse(root).toOption.get.events.size
+    val check = okay(root, "doc", "sync", "--check")
+    assertEquals(check._1, 0, check._2 + check._3)
+    assert(okay(root, "doc", "show", "moved-issue")._2.contains("Moved issue"))
+    assertEquals(okay(root, "doc", "new", "issue", "Moved issue", "--id", "moved-issue-2")._1, 0)
+    assert(Files.exists(root.resolve(".okay/project/issues/moved-issue-2.md")))
+    assertEquals(Journal.parse(root).toOption.get.events.size, events + 1)
   }
 

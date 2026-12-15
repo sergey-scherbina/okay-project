@@ -235,7 +235,7 @@ object Fold:
               case None =>
                 (data.strField("kind"), data.strField("title"), data.strField("path")) match
                   case (Some(kind), Some(title), Some(path)) =>
-                    if state.docs.values.exists(d => d.path == path && d.status != "archived") then
+                    if state.docs.values.exists(d => Journal.docKey(d.path) == Journal.docKey(path) && d.status != "archived") then
                       err(s"doc.put: path '$path' is already used")
                     else if singletonKinds.contains(kind) &&
                       state.docs.values.exists(d => d.kind == kind && d.status != "archived")

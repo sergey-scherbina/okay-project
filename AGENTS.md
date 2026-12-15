@@ -88,8 +88,8 @@ Do not add `Co-Authored-By: Claude ...` trailers.
 ## Project history (okay-project)
 
 The plan, context and history of this project live in `.okay-project/` and
-are written only through `okay` (the CLI, `.okay-project/bin/okay` when `okay`
-is not on PATH, or the `okay` MCP server). Skills: `okay-project`, `okay-context`.
+are written only through `okay` (the CLI, `.okay-project/bin/okay` when `okay` is not on PATH, or the `okay` MCP server).
+Skills: `okay-project`, `okay-context`.
 
 - Start: `okay context`, `okay sprint`, `okay state` (the SessionStart hook
   prints them and opens your chat log).

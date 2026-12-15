@@ -1,6 +1,6 @@
 # okay-project specification
 
-Status: **v0.11**, implemented by the `okay` CLI.
+Status: **v0.12**, implemented by the `okay` CLI.
 Language: Scala 3, compiled to Scala Native.
 
 ## 1. The idea
@@ -43,7 +43,7 @@ you need them.
 
 ```
 <project root>/
-  .okay-project/
+  .okay/project/
     journal.jsonl     append-only event log   (source of truth)
     journal.lock      transient lock during appends (not committed)
     snapshot.json     state cache at a journal prefix (derived, committed)
@@ -57,20 +57,30 @@ you need them.
       <id>.md
     chats/
       <id>.md
-    bin/
+    bin/              launcher mode only (see Agent integration)
       okay            launcher (committed): global okay, else okay-local
       okay-local      project-local binary (not committed)
   .claude/            written by `okay install`: skills, hooks (settings.json)
   .mcp.json           written by `okay install`: the `okay` MCP server
 ```
 
-**Everything under `.okay-project/` is project state and is committed to git**,
+**Everything under `.okay/project/` is project state and is committed to git**,
 except `journal.lock` (a mutex that exists only during an append) and
-`bin/okay-local` (the tool, not state). `okay commit` commits `.okay-project/`
+`bin/okay-local` (the tool, not state). `okay commit` commits `.okay/project/`
 and nothing else; the session hooks call it (see Agent integration).
 
+**The metadata directory** is `.okay/project/` for new projects. A project
+made before v0.12 (or with `okay init --legacy-dir`) uses `.okay-project/`;
+okay-project's own repository keeps that name. A root's directory is the one
+that holds a `journal.jsonl` (`.okay/project` is checked first). A stored
+document path that begins with either name is relative to the metadata
+directory, wherever it is: renaming `.okay-project/` to `.okay/project/` (for
+example with `git mv`) needs no event, and documents compare by the part after
+the directory name (`Journal.docKey`). New documents are stored under the
+current directory's name.
+
 The root is found by walking up from the current directory until
-`.okay-project/journal.jsonl` exists. `--root DIR` overrides the search.
+`.okay/project/journal.jsonl` exists. `--root DIR` overrides the search.
 
 ## 4. The journal
 
@@ -98,7 +108,7 @@ every later link, and `okay doctor` reports it. The chain does not protect the
 last line against an editor who also rewrites `prev`s; treat the journal as
 tamper-evident, not signed.
 
-**Concurrency.** An append takes `.okay-project/journal.lock` (create-file
+**Concurrency.** An append takes `.okay/project/journal.lock` (create-file
 lock, retry every 50 ms, stale after 30 s, give up after ~10 s). Readers need
 no lock. Validation runs while the lock is held, so a rejected event is never
 written.
@@ -201,7 +211,7 @@ Commands validate an event against the folded state *before* appending it, so a
 journal written through `okay` never violates these invariants. `okay doctor`
 re-checks the whole history plus the recorded filesystem paths.
 
-**Snapshot cache.** `.okay-project/snapshot.json` caches the folded state at one
+**Snapshot cache.** `.okay/project/snapshot.json` caches the folded state at one
 journal prefix so reads replay only the tail. It is not history and never an
 event: it holds `version`, `seq`, `lineHash` (SHA-256 of line `seq`) and the full
 state. It is trusted only when the version matches, `lineHash` still matches that
@@ -217,13 +227,13 @@ same history:
 
 | kind | path | cardinality |
 |------|------|-------------|
-| `backlog` | `.okay-project/backlog.md` | one active |
-| `sprint` | `.okay-project/sprint.md` | one active |
-| `context` | `.okay-project/context.md` | one active |
-| `chat` | `.okay-project/chats/<id>.md` | many |
-| `issue` | `.okay-project/issues/<id>.md` | many |
-| `bug` | `.okay-project/bugs/<id>.md` | many (created with a repro/expected/actual template) |
-| `spec` | `.okay-project/specs/<id>.md` | many |
+| `backlog` | `.okay/project/backlog.md` | one active |
+| `sprint` | `.okay/project/sprint.md` | one active |
+| `context` | `.okay/project/context.md` | one active |
+| `chat` | `.okay/project/chats/<id>.md` | many |
+| `issue` | `.okay/project/issues/<id>.md` | many |
+| `bug` | `.okay/project/bugs/<id>.md` | many (created with a repro/expected/actual template) |
+| `spec` | `.okay/project/specs/<id>.md` | many |
 
 **The file is a view; the history stores the body.** Every version of the
 markdown body is an event, so `okay doc show <id> --at <seq>` recovers an old
@@ -330,7 +340,7 @@ other run into a single `-`, and trims to the length limit.
 - Every recorded path (repo, worktree, doc) is stored relative to the project
   root when it is inside it, absolute otherwise, and resolved against the
   project root at use time.
-- Documents live under `.okay-project/` (see §7).
+- Documents live under `.okay/project/` (see §7).
 - A worktree's default path is
   `<repo parent>/.okay-worktrees/<repo>/<worktree id>` (outside the repo, so it
   needs no `.gitignore` entry).
@@ -351,7 +361,7 @@ git is a substrate, not a requirement.
 ## 11. CLI
 
 ```
-okay init [--name N]
+okay init [--name N] [--legacy-dir]
 okay status [--json]
 okay log [--limit N] [--type PREFIX] [--json]
 okay doctor [--json]
@@ -421,10 +431,10 @@ okay schema [--write]
 okay history merge <journal|project> [--dry-run]
 okay watch [--interval MS] [--once]
 
-okay install [--root DIR] [--bin PATH] [--global] [--plugins] [--log-prompts] [--no-hooks] [--no-mcp]
+okay install [--root DIR] [--launcher] [--bin PATH] [--global] [--legacy-dir] [--plugins] [--log-prompts] [--no-hooks] [--no-mcp]
 okay hook session-start|stop|session-end|prompt     (stdin: the hook's JSON)
 okay mcp                                            (MCP over stdio)
-okay commit [--message M]                           (commit .okay-project/ only)
+okay commit [--message M]                           (commit .okay/project/ only)
 ```
 
 `--agent` defaults to the actor.
@@ -438,7 +448,7 @@ Exit code `0` on success, `1` on any error (message on stderr) and on a dirty
 The `okay` CLI is the only writer. An agent should:
 
 1. Find the project: `okay status --json` (or look for
-   `.okay-project/journal.jsonl` upward).
+   `.okay/project/journal.jsonl` upward).
 2. Read `okay context` - the compact current state - and
    `okay log --limit 30` to recover context after a fresh start, plus
    `okay doc list` for the open issues, sprint and specs.
@@ -465,15 +475,25 @@ journal read-only and do not append.
 
 `okay install` wires a project so the protocol does not depend on memory:
 
-- **Binary.** The committed launcher `.okay-project/bin/okay` runs the first
-  `okay` on PATH (other than itself), else `.okay-project/bin/okay-local`. With
-  `--bin PATH` the given binary is copied to `okay-local`. `install.sh` passes
-  `--bin` only when no global `okay` exists. Without any binary the launcher
-  exits 0 for `hook` and 127 otherwise. `--global --bin PATH` copies the binary
-  to `~/.local/bin/okay` and the skills to `~/.claude/skills`.
+- **Global mode** (the default when an `okay` is on PATH): hooks run
+  `okay hook <name> || true`, the MCP entry is `okay mcp`, and the skills are the
+  global ones in `~/.claude/skills`; the project holds no binary, no launcher and
+  no copy of the skills. Reinstalling in global mode removes a launcher and skill
+  files that okay wrote earlier (the launcher only when byte-identical, a skill only when its frontmatter names it `okay-project`/`okay-context`).
+- **Launcher mode** (`--launcher`, `--bin PATH`, or no `okay` on PATH; used by
+  okay-project itself): the committed launcher `<dir>/bin/okay` runs the first
+  `okay` on PATH (other than itself), else `<dir>/bin/okay-local`. With
+  `--bin PATH` the given binary is copied to `okay-local`. Without any binary
+  the launcher exits 0 for `hook` and 127 otherwise. Hooks and MCP call the
+  launcher, and the skills are written to `.claude/skills/`.
+- `--global --bin PATH` copies the binary to `~/.local/bin/okay` and the skills
+  to `~/.claude/skills`. `install.sh` wires the project in global mode when an
+  `okay` is on PATH; otherwise it fetches the binary and installs it
+  project-locally (launcher mode); `install.sh --global` installs the binary
+  globally first.
 - **Skills.** `okay-project` and `okay-context` are embedded in the binary
-  (`Skills.scala`, generated from `skills/` by `scripts/embed-skills.sh`) and
-  written to `.claude/skills/`, so they always match the binary.
+  (`Skills.scala`, generated from `skills/` by `scripts/embed-skills.sh`), so
+  they always match the binary that installs them.
 - **Hooks.** `.claude/settings.json` gets SessionStart, Stop and SessionEnd
   hooks that call the launcher, plus `env.OKAY_ACTOR=agent:claude` when unset.
   Other settings and hooks are kept; okay's own entries are replaced, so
@@ -482,7 +502,7 @@ journal read-only and do not append.
     of the harness session id>` (once), opens the chat of the same id, writes
     `OKAY_SESSION`/`OKAY_ACTOR` to `$CLAUDE_ENV_FILE`, and prints a briefing:
     context, sprint, claims, facts, open bugs.
-  - `session-start` first commits any `.okay-project/` changes left by an
+  - `session-start` first commits any `.okay/project/` changes left by an
     earlier session that ended without its hook.
   - `stop` runs `doc sync`; when the session has events after its last context
     update (ignoring its own session and chat events) it returns
@@ -491,8 +511,8 @@ journal read-only and do not append.
     (`okay: asked for a context rewrite ...`), so the hook keeps no state outside
     the journal. Never when `stop_hook_active`.
   - `session-end` records `session.end`, captures the snapshot and commits
-    `.okay-project/`.
-  - Commits use `git commit -- .okay-project`: other staged work is left alone;
+    `.okay/project/`.
+  - Commits use `git commit -- <metadata dir>`: other staged work is left alone;
     nothing is committed during a merge, rebase, cherry-pick or revert; a
     refusing pre-commit hook leaves the index as it was. `OKAY_NO_COMMIT=1`
     turns hook commits off. Nothing is pushed.
