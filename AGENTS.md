@@ -102,5 +102,5 @@ is not on PATH, or the `okay` MCP server). Skills: `okay-project`, `okay-context
 - Process skills (scrumban, bugs, policy, multi-agent, spec-dev, ...) are in
   `.agents/plugins/`; read `.agents/plugins/AGENTS.md` for the index. Record
   their artefacts in okay: boards -> backlog/sprint, BUGS.md -> `bug` docs,
-  claim files -> `okay task claim`, state.json -> `okay state`.
+  claim files -> `okay task claim`, facts -> `okay state` (the only fact store).
 <!-- okay-project:end -->

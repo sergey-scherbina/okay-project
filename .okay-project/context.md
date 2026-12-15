@@ -4,7 +4,7 @@ kind: context
 title: Project context
 status: open
 created: 2026-12-14T21:50:37Z
-updated: 2026-12-15T06:49:44Z
+updated: 2026-12-15T07:03:59Z
 ---
 
 # okay-project - current context
@@ -31,6 +31,7 @@ updated: 2026-12-15T06:49:44Z
 - `okay install`: committed launcher `.okay-project/bin/okay` (global `okay` first, else `okay-local`), skills embedded in the binary written to `.claude/skills/`, Claude Code hooks in `.claude/settings.json`, MCP server `okay` in `.mcp.json`, a protocol block in `AGENTS.md`; `--plugins` adds agent-plugins at `.agents/plugins`; `--global --bin` installs to `~/.local/bin` and `~/.claude/skills`.
 - `install.sh`: uses a global `okay` if present, otherwise downloads the release binary (or builds from source) and installs it project-locally.
 - Hooks: SessionStart records `cc-<8>` session + chat and briefs; Stop syncs docs and asks once (per 10 events) for a context rewrite; SessionEnd ends the session and captures the snapshot; `--log-prompts` logs prompts to the chat.
+- `okay state` is the only fact store: the `okay-state` MCP and rozum `state.*` were retired on 2026-12-15 and their data imported (rozum, okay, okay-mall run okay-project too). `okay` is installed globally in `~/.local/bin`.
 - Disciplines from agent-plugins map onto okay: boards -> backlog/sprint, BUGS.md -> bug docs, claim files -> task claims, state.json -> `okay state`.
 
 ## Code
@@ -41,7 +42,6 @@ updated: 2026-12-15T06:49:44Z
 
 - Sprint 2: `export-and-import-a-project`, `undo-command`, `git-hooks-that-append-automatically`, `automatic-snapshot-refresh`; backlog also holds `remote-sync`.
 - Release binaries exist only for macOS arm64; other platforms build from source.
-- The separate `okay-state` MCP server and rozum `state.*` overlap with `okay state`; not yet retired.
 
 ## Build
 

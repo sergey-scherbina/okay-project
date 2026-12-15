@@ -4,7 +4,7 @@ kind: backlog
 title: Backlog
 status: open
 created: 2026-12-14T21:37:07Z
-updated: 2026-12-15T06:50:41Z
+updated: 2026-12-15T07:03:59Z
 ---
 
 - [x] snapshot-cache  Snapshot cache
@@ -29,3 +29,4 @@ updated: 2026-12-15T06:50:41Z
 - [x] connect-agent-plugins  Connect agent-plugins skills
 - [x] bug-documents  Bug documents
 - [x] publish-on-github  Publish on GitHub
+- [x] retire-duplicate-fact-stores  Retire duplicate fact stores

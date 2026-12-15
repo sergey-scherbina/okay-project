@@ -497,7 +497,8 @@ journal read-only and do not append.
 - **Process skills.** `--plugins` adds `sergey-scherbina/agent-plugins` at
   `.agents/plugins` (a submodule in a git repo, a clone otherwise). Their
   artefacts map onto okay: scrumban boards -> backlog/sprint, `BUGS.md` -> `bug`
-  documents, claim files -> task claims, rozum `state.json` -> `okay state`,
+  documents, claim files -> task claims, `okay state` is the only fact store
+  (rozum's `state.*` and the `okay-state` MCP were retired on 2026-12-15),
   spec-dev specs -> `spec` documents.
 
 ## 13. Extensibility and versioning

@@ -221,7 +221,7 @@ object Install:
   def agentsBlock(plugins: Boolean): String =
     val pluginLine =
       if plugins then
-        "\n- Process skills (scrumban, bugs, policy, multi-agent, spec-dev, ...) are in\n  `.agents/plugins/`; read `.agents/plugins/AGENTS.md` for the index. Record\n  their artefacts in okay: boards -> backlog/sprint, BUGS.md -> `bug` docs,\n  claim files -> `okay task claim`, state.json -> `okay state`.\n"
+        "\n- Process skills (scrumban, bugs, policy, multi-agent, spec-dev, ...) are in\n  `.agents/plugins/`; read `.agents/plugins/AGENTS.md` for the index. Record\n  their artefacts in okay: boards -> backlog/sprint, BUGS.md -> `bug` docs,\n  claim files -> `okay task claim`, facts -> `okay state` (the only fact store).\n"
       else "\n"
     s"""$BlockBegin
        |## Project history (okay-project)

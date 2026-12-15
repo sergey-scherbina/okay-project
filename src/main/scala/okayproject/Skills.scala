@@ -273,7 +273,8 @@ okay install --global --bin ./okay   # binary to ~/.local/bin, skills to ~/.clau
 
 Process disciplines map onto okay like this: scrumban boards are the backlog and
 sprint; a `BUGS.md` ledger is `bug` documents; multi-agent claim files are task
-claims; rozum's `state.json` is `okay state`; a spec-dev spec is a `spec`
+claims; `okay state` is the only fact store (rozum's `state.*` and the
+`okay-state` MCP are retired); a spec-dev spec is a `spec`
 document.
 
 ## Rules
