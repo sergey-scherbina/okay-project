@@ -38,6 +38,23 @@ object J:
     def arrField(key: String): Option[Vector[J]] =
       j.field(key).collect { case Arr(items) => items }
 
+  /** RFC 7396 JSON Merge Patch. An existing key keeps its position. */
+  def mergePatch(target: J, patch: J): J = patch match
+    case Obj(patchFields) =>
+      val base = target match
+        case Obj(fields) => fields
+        case _           => Vector.empty
+      Obj(patchFields.foldLeft(base) { case (acc, (key, value)) =>
+        val current = acc.reverseIterator.collectFirst { case (k, v) if k == key => v }
+        (value, current) match
+          case (Null, _)     => acc.filterNot(_._1 == key)
+          case (_, None)     => acc :+ (key -> mergePatch(Null, value))
+          case (_, Some(old)) =>
+            val merged = mergePatch(old, value)
+            acc.map { case (k, v) => if k == key then (k, merged) else (k, v) }
+      })
+    case other => other
+
   def render(j: J): String =
     val sb = new StringBuilder
     write(j, sb)

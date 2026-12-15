@@ -17,6 +17,14 @@ Never mix them: the context is rewritten, the chat is appended.
 
 ## Start of a session
 
+In a project wired with `okay install`, the Claude Code SessionStart hook does
+this for you: it records the session, opens its chat log (the id is printed,
+`cc-<8 hex>`) and prints the context, sprint, claims and fact store. The Stop
+hook imports edited markdown and asks you once to rewrite the context when the
+session changed the history but not the context.
+
+Without the hooks:
+
 ```bash
 okay context            # the compact current state: read this first
 okay status             # live state: repos, worktrees, docs, tasks

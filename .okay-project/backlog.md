@@ -4,7 +4,7 @@ kind: backlog
 title: Backlog
 status: open
 created: 2026-12-14T21:37:07Z
-updated: 2026-12-15T06:38:35Z
+updated: 2026-12-15T06:49:06Z
 ---
 
 - [x] snapshot-cache  Snapshot cache
@@ -21,11 +21,11 @@ updated: 2026-12-15T06:38:35Z
 - [ ] automatic-snapshot-refresh  Automatic snapshot refresh
 - [ ] remote-sync  Remote sync
 - [x] reuse-a-singleton-document-path-after-ar-2  Reuse a singleton document path after archiving
-- [ ] install-with-local-fallback  Install with local fallback
-- [ ] agent-session-hooks  Agent session hooks
-- [ ] task-claims-with-heartbeat  Task claims with heartbeat
-- [ ] project-fact-store  Project fact store
-- [ ] mcp-server  MCP server
-- [ ] connect-agent-plugins  Connect agent-plugins skills
-- [ ] bug-documents  Bug documents
+- [x] install-with-local-fallback  Install with local fallback
+- [x] agent-session-hooks  Agent session hooks
+- [x] task-claims-with-heartbeat  Task claims with heartbeat
+- [x] project-fact-store  Project fact store
+- [x] mcp-server  MCP server
+- [x] connect-agent-plugins  Connect agent-plugins skills
+- [x] bug-documents  Bug documents
 - [ ] publish-on-github  Publish on GitHub

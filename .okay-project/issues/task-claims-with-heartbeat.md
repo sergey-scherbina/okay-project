@@ -2,9 +2,10 @@
 id: task-claims-with-heartbeat
 kind: issue
 title: Task claims with heartbeat
-status: open
+status: closed
 created: 2026-12-15T06:37:51Z
-updated: 2026-12-15T06:38:34Z
+updated: 2026-12-15T06:49:05Z
+outcome: done in v0.11
 ---
 
 # Task claims with heartbeat

@@ -36,13 +36,19 @@
         "worktree.remove",
         "task.open",
         "task.close",
+        "task.claim",
+        "task.heartbeat",
+        "task.release",
         "session.start",
         "session.end",
         "note.add",
         "doc.put",
+        "doc.append",
         "doc.close",
         "doc.reopen",
-        "doc.archive"
+        "doc.archive",
+        "state.patch",
+        "state.reset"
       ]
     },
     "data": {
@@ -177,6 +183,45 @@
       ],
       "properties": {
         "type": {
+          "const": "task.claim"
+        },
+        "data": {
+          "$ref": "#/$defs/task.claim"
+        }
+      }
+    },
+    {
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "const": "task.heartbeat"
+        },
+        "data": {
+          "$ref": "#/$defs/task.heartbeat"
+        }
+      }
+    },
+    {
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "const": "task.release"
+        },
+        "data": {
+          "$ref": "#/$defs/task.release"
+        }
+      }
+    },
+    {
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
           "const": "session.start"
         },
         "data": {
@@ -229,6 +274,19 @@
       ],
       "properties": {
         "type": {
+          "const": "doc.append"
+        },
+        "data": {
+          "$ref": "#/$defs/doc.append"
+        }
+      }
+    },
+    {
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
           "const": "doc.close"
         },
         "data": {
@@ -259,6 +317,32 @@
         },
         "data": {
           "$ref": "#/$defs/doc.archive"
+        }
+      }
+    },
+    {
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "const": "state.patch"
+        },
+        "data": {
+          "$ref": "#/$defs/state.patch"
+        }
+      }
+    },
+    {
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "const": "state.reset"
+        },
+        "data": {
+          "$ref": "#/$defs/state.reset"
         }
       }
     }
@@ -437,6 +521,69 @@
         }
       }
     },
+    "task.claim": {
+      "type": "object",
+      "required": [
+        "task",
+        "agent"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "task": {
+          "type": "string",
+          "minLength": 1
+        },
+        "agent": {
+          "type": "string",
+          "minLength": 1
+        },
+        "force": {
+          "type": "boolean"
+        },
+        "next": {
+          "type": "string"
+        }
+      }
+    },
+    "task.heartbeat": {
+      "type": "object",
+      "required": [
+        "task"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "task": {
+          "type": "string",
+          "minLength": 1
+        },
+        "agent": {
+          "type": "string",
+          "minLength": 1
+        },
+        "progress": {
+          "type": "string"
+        },
+        "next": {
+          "type": "string"
+        }
+      }
+    },
+    "task.release": {
+      "type": "object",
+      "required": [
+        "task"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "task": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reason": {
+          "type": "string"
+        }
+      }
+    },
     "session.start": {
       "type": "object",
       "required": [
@@ -519,7 +666,8 @@
             "backlog",
             "sprint",
             "context",
-            "chat"
+            "chat",
+            "bug"
           ]
         },
         "title": {
@@ -529,6 +677,23 @@
           "type": "string"
         },
         "body": {
+          "type": "string"
+        }
+      }
+    },
+    "doc.append": {
+      "type": "object",
+      "required": [
+        "doc",
+        "text"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "doc": {
+          "type": "string",
+          "minLength": 1
+        },
+        "text": {
           "type": "string"
         }
       }
@@ -574,6 +739,24 @@
           "minLength": 1
         }
       }
+    },
+    "state.patch": {
+      "type": "object",
+      "required": [
+        "patch"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "patch": {
+          "type": "object"
+        }
+      }
+    },
+    "state.reset": {
+      "type": "object",
+      "required": [],
+      "additionalProperties": false,
+      "properties": {}
     }
   }
 }

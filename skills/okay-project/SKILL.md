@@ -9,11 +9,15 @@ A project is its history. `.okay-project/journal.jsonl` is an append-only log
 of events; the current state is the fold of that log. The `okay` CLI is the
 only writer. Never edit the journal by hand.
 
-## Find the project
+## Find the project and the binary
 
 From the working directory, the project root is the nearest ancestor with
 `.okay-project/journal.jsonl`. `okay` searches upward automatically; pass
 `--root DIR` to point elsewhere.
+
+If `okay` is not on PATH, use the project launcher `.okay-project/bin/okay`:
+it runs the global `okay` when there is one, otherwise the project-local copy.
+The same operations are available as MCP tools (`okay mcp`, server `okay`).
 
 ```bash
 okay status --json     # current state + live git info, machine readable
@@ -39,12 +43,42 @@ okay note "redirect loop came from a stale cookie" --tag debug
 okay task close fix-login-redirect --outcome "fixed, tests added"
 ```
 
-An agent session can be recorded too:
+When several agents share the project, claim before you work and keep the
+claim alive; a claim without a heartbeat for 45 minutes is stale and may be
+taken over:
+
+```bash
+okay task claim fix-login-redirect --next "write the failing test"
+okay task heartbeat fix-login-redirect --progress "test fails" --next "fix"
+okay task release fix-login-redirect --reason "blocked on review"
+okay task claim fix-login-redirect --force   # take over a live claim (say why)
+```
+
+Closing a task releases its claim. `okay status` marks stale claims.
+
+An agent session can be recorded too (the Claude Code hooks do this for you):
 
 ```bash
 okay session start claude --task fix-login-redirect
 okay session end claude --summary "fixed and tested"
 ```
+
+## Fact store
+
+A small JSON object that outlives the conversation: the current step, a chosen
+approach, a number already measured. Patches are RFC 7396 merge patches; every
+previous value stays in the history.
+
+```bash
+okay state                                   # the whole object
+okay state get step                          # one key
+okay state update '{"step":"build","old":null}'   # null deletes a key
+okay state history                           # every patch
+okay state reset                             # only for a genuinely new task
+```
+
+Put what a person or a sibling agent must see on the sprint or in an issue, not
+here.
 
 ## Discover what exists
 
@@ -65,12 +99,14 @@ and every version is in the history.
 
 ```bash
 okay doc new issue "Login redirect loop"
+okay doc new bug "Crash on empty input"      # repro/expected/actual template
 okay doc new spec "Auth model"
 okay doc new backlog "Backlog"
 okay doc new sprint "Sprint 1"
 
 okay doc list                 # all docs
 okay doc list --kind issue --status open
+okay doc list --kind bug --status open       # the bug ledger
 okay doc show login-redirect-loop
 okay doc show login-redirect-loop --at 12    # the version at event 12
 okay doc history login-redirect-loop         # every version
@@ -114,10 +150,24 @@ okay chat append <session> "..."
 okay context set --file <new-state.md>   # the end result of a session
 ```
 
+## Wiring a project for agents
+
+```bash
+okay install                  # launcher, skills, hooks, MCP, AGENTS.md block
+okay install --bin ./okay     # also copy a local binary (no global okay)
+okay install --plugins        # connect sergey-scherbina/agent-plugins
+okay install --global --bin ./okay   # binary to ~/.local/bin, skills to ~/.claude/skills
+```
+
+Process disciplines map onto okay like this: scrumban boards are the backlog and
+sprint; a `BUGS.md` ledger is `bug` documents; multi-agent claim files are task
+claims; rozum's `state.json` is `okay state`; a spec-dev spec is a `spec`
+document.
+
 ## Rules
 
-- Only append through `okay`. If `okay` is missing, read the journal read-only
-  and say so; do not write.
+- Only append through `okay` (CLI, launcher or MCP). If none is available, read
+  the journal read-only and say so; do not write.
 - One event expresses one fact. Prefer `task`/`note`/`worktree` events over
   free-form prose.
 - Check `okay doctor` when something looks inconsistent (broken hash chain,

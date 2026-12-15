@@ -12,7 +12,7 @@ import java.nio.file.{Files, Path}
   */
 object Snapshot:
   val FileName = "snapshot.json"
-  val Version = 1L
+  val Version = 2L
 
   def file(root: Path): Path = Journal.dir(root).resolve(FileName)
 

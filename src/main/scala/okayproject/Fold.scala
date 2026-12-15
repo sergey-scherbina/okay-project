@@ -124,9 +124,64 @@ object Fold:
           case Some(id) if state.tasks(id).status != "open" =>
             err(s"task.close: task '$id' is already closed")
           case Some(id) =>
-            val task = state.tasks(id).copy(status = "closed", outcome = data.strField("outcome"))
+            val task =
+              state.tasks(id).copy(status = "closed", outcome = data.strField("outcome"), claim = None)
             Right(state.copy(tasks = state.tasks + (id -> task)))
           case None => err("task.close: requires 'task'")
+
+      case "task.claim" =>
+        (data.strField("task"), data.strField("agent")) match
+          case (Some(id), Some(agent)) =>
+            state.tasks.get(id) match
+              case None                            => err(s"task.claim: unknown task '$id'")
+              case Some(t) if t.status != "open"   => err(s"task.claim: task '$id' is closed")
+              case Some(t) =>
+                val force = data.boolField("force").getOrElse(false)
+                t.claim match
+                  case Some(c) if c.agent == agent =>
+                    err(s"task.claim: task '$id' is already claimed by '$agent'")
+                  case Some(c) if !force && !c.staleAt(event.ts) =>
+                    err(s"task.claim: task '$id' is claimed by '${c.agent}' (heartbeat ${c.heartbeat}); use force to take it over")
+                  case _ =>
+                    val claim = Claim(agent, event.ts, event.ts, None, data.strField("next"))
+                    Right(state.copy(tasks = state.tasks + (id -> t.copy(claim = Some(claim)))))
+          case _ => err("task.claim: requires 'task' and 'agent'")
+
+      case "task.heartbeat" =>
+        data.strField("task") match
+          case None => err("task.heartbeat: requires 'task'")
+          case Some(id) =>
+            state.tasks.get(id).map(t => t -> t.claim) match
+              case None                => err(s"task.heartbeat: unknown task '$id'")
+              case Some((_, None))     => err(s"task.heartbeat: task '$id' is not claimed")
+              case Some((t, Some(c))) =>
+                data.strField("agent") match
+                  case Some(agent) if agent != c.agent =>
+                    err(s"task.heartbeat: task '$id' is claimed by '${c.agent}', not '$agent'")
+                  case _ =>
+                    val claim = c.copy(
+                      heartbeat = event.ts,
+                      progress = data.strField("progress").orElse(c.progress),
+                      next = data.strField("next").orElse(c.next)
+                    )
+                    Right(state.copy(tasks = state.tasks + (id -> t.copy(claim = Some(claim)))))
+
+      case "task.release" =>
+        data.strField("task") match
+          case None => err("task.release: requires 'task'")
+          case Some(id) =>
+            state.tasks.get(id) match
+              case None                       => err(s"task.release: unknown task '$id'")
+              case Some(t) if t.claim.isEmpty => err(s"task.release: task '$id' is not claimed")
+              case Some(t) => Right(state.copy(tasks = state.tasks + (id -> t.copy(claim = None))))
+
+      case "state.patch" =>
+        data.field("patch") match
+          case Some(patch: J.Obj) => Right(state.copy(facts = J.mergePatch(state.facts, patch)))
+          case Some(_)            => err("state.patch: 'patch' must be a JSON object")
+          case None               => err("state.patch: requires 'patch'")
+
+      case "state.reset" => Right(state.copy(facts = J.Obj(Vector.empty)))
 
       case "session.start" =>
         (data.strField("session"), data.strField("agent")) match
@@ -199,6 +254,17 @@ object Fold:
                       )
                       Right(state.copy(docs = state.docs + (id -> doc)))
                   case _ => err("doc.put: a new doc requires 'kind', 'title' and 'path'")
+
+      case "doc.append" =>
+        (data.strField("doc"), data.strField("text")) match
+          case (Some(id), Some(text)) =>
+            state.docs.get(id) match
+              case None                                   => err(s"doc.append: unknown doc '$id'")
+              case Some(doc) if doc.status == "archived" => err(s"doc.append: doc '$id' is archived")
+              case Some(doc) =>
+                val body = if doc.body.isEmpty then text else s"${doc.body}\n\n$text"
+                Right(state.copy(docs = state.docs + (id -> doc.copy(body = body, updatedAt = event.ts))))
+          case _ => err("doc.append: requires 'doc' and 'text'")
 
       case "doc.close" =>
         data.strField("doc") match

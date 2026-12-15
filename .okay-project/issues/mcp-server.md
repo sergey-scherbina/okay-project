@@ -2,9 +2,10 @@
 id: mcp-server
 kind: issue
 title: MCP server
-status: open
+status: closed
 created: 2026-12-15T06:37:51Z
-updated: 2026-12-15T06:37:51Z
+updated: 2026-12-15T06:49:05Z
+outcome: done in v0.11
 ---
 
 # MCP server

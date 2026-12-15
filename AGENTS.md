@@ -13,14 +13,18 @@ If you change behaviour, change the spec in the same edit.
 project.scala                 scala-cli directives (Scala 3.3.9, munit for tests)
 src/main/scala/okayproject/    the CLI and the core
 test/okayproject/             munit tests
-skills/okay-project/SKILL.md  the agent-facing protocol
+skills/okay-project/SKILL.md  the agent-facing protocol (also okay-context)
+scripts/embed-skills.sh       regenerates Skills.scala from skills/
+install.sh                    installer: global okay, else a project-local copy
+.agents/plugins/              agent-plugins submodule (process skills)
 ```
 
 Core modules: `Json`/`J` (AST, parser, printer), `Model`, `Codec` (JSON of
 events and state), `Markdown` (document files: frontmatter + body), `Checklist`
 (backlog/sprint items), `Journal` (file, hash chain, locking), `Fold` (replay),
 `Sha256`, `Time`, `Util`, `Git`, `Diff`, `Snapshot`, `Schema`, `ListSync`, `Cli`,
-`Main`.
+`Main`. Agent integration: `Install` (`okay install`), `Hooks` (`okay hook`),
+`Mcp` (`okay mcp`), `Skills` (generated; never edit by hand).
 
 ## Rules
 
@@ -36,6 +40,10 @@ events and state), `Markdown` (document files: frontmatter + body), `Checklist`
   already works in this tree (`Sha256`, `Time`).
 - JSON is hand-written on purpose (no dependencies). Keep the printer
   canonical: the hash chain depends on exact rendering.
+- After editing anything under `skills/`, run `scripts/embed-skills.sh`
+  (`SkillsTest` fails otherwise) and reinstall (`./okay install --bin ./okay`).
+- A hook must never fail or block the agent except through its documented
+  `decision` output.
 - Match the surrounding style: Scala 3 significant indentation, small
   functions, no comments that restate the code.
 
@@ -69,8 +77,30 @@ scala-cli --power package . --platform scala-native --native-mode release-fast -
 
 Before finishing a change: tests green, native build succeeds, and a manual
 smoke test in a temp directory with a real git repo (`init`, `repo add`,
-`worktree add --git`, `status`, `doctor`).
+`worktree add --git`, `status`, `doctor`, `install --bin`, `hook session-start`
+with a JSON payload on stdin, and one `mcp` tools/call).
 
 ## Commits
 
 Do not add `Co-Authored-By: Claude ...` trailers.
+
+<!-- okay-project:begin -->
+## Project history (okay-project)
+
+The plan, context and history of this project live in `.okay-project/` and
+are written only through `okay` (the CLI, `.okay-project/bin/okay` when `okay`
+is not on PATH, or the `okay` MCP server). Skills: `okay-project`, `okay-context`.
+
+- Start: `okay context`, `okay sprint`, `okay state` (the SessionStart hook
+  prints them and opens your chat log).
+- Work: `okay task claim <id>` before starting, `okay task heartbeat <id>`
+  while working, `okay note` for decisions, `okay chat append <session> ...`
+  for the raw log, `okay doc new bug|issue ...` for findings.
+- Finish: `okay task close`, `okay doc close`, then rewrite the context with
+  `okay context set --file <path>`.
+- Never edit `.okay-project/journal.jsonl` by hand.
+- Process skills (scrumban, bugs, policy, multi-agent, spec-dev, ...) are in
+  `.agents/plugins/`; read `.agents/plugins/AGENTS.md` for the index. Record
+  their artefacts in okay: boards -> backlog/sprint, BUGS.md -> `bug` docs,
+  claim files -> `okay task claim`, state.json -> `okay state`.
+<!-- okay-project:end -->

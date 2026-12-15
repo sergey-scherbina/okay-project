@@ -35,7 +35,8 @@ object Codec:
       "tasks" -> J.Arr(st.tasks.values.toVector.sortBy(_.id).map(taskToJson)),
       "sessions" -> J.Arr(st.sessions.values.toVector.sortBy(_.id).map(sessionToJson)),
       "notes" -> J.Arr(st.notes.map(noteToJson)),
-      "docs" -> J.Arr(st.docs.values.toVector.sortBy(_.id).map(docToJson(_)))
+      "docs" -> J.Arr(st.docs.values.toVector.sortBy(_.id).map(docToJson(_))),
+      "facts" -> st.facts
     )
     J.Obj(base ++ live.map(l => "live" -> l))
 
@@ -67,7 +68,24 @@ object Codec:
       ) ++ t.worktree.map(w => "worktree" -> J.str(w))
         ++ t.parent.map(p => "parent" -> J.str(p))
         ++ t.outcome.map(o => "outcome" -> J.str(o))
+        ++ t.claim.map(c => "claim" -> claimToJson(c))
     )
+
+  def claimToJson(c: Claim): J =
+    J.obj(
+      "agent" -> J.str(c.agent),
+      "since" -> J.str(c.since),
+      "heartbeat" -> J.str(c.heartbeat),
+      "progress" -> c.progress.map(J.str).getOrElse(J.Null),
+      "next" -> c.next.map(J.str).getOrElse(J.Null)
+    )
+
+  private def claimFromJson(j: J): Either[String, Claim] =
+    for
+      agent <- requiredStr(j, "agent")
+      since <- requiredStr(j, "since")
+      heartbeat <- requiredStr(j, "heartbeat")
+    yield Claim(agent, since, heartbeat, optStr(j, "progress"), optStr(j, "next"))
 
   def sessionToJson(s: Session): J =
     J.Obj(
@@ -117,7 +135,8 @@ object Codec:
       "tasks" -> J.Arr(st.tasks.values.toVector.sortBy(_.id).map(taskToCacheJson)),
       "sessions" -> J.Arr(st.sessions.values.toVector.sortBy(_.id).map(sessionToCacheJson)),
       "notes" -> J.Arr(st.notes.map(noteToCacheJson)),
-      "docs" -> J.Arr(st.docs.values.toVector.sortBy(_.id).map(docToCacheJson))
+      "docs" -> J.Arr(st.docs.values.toVector.sortBy(_.id).map(docToCacheJson)),
+      "facts" -> st.facts
     )
 
   def stateFromCacheJson(j: J): Either[String, State] =
@@ -132,7 +151,8 @@ object Codec:
       sessions <- items(j, "sessions")(sessionFromCacheJson).map(_.map(s => s.id -> s).toMap)
       notes <- items(j, "notes")(noteFromCacheJson)
       docs <- items(j, "docs")(docFromCacheJson).map(_.map(d => d.id -> d).toMap)
-    yield State(name, createdAt, repos, worktrees, tasks, sessions, notes, docs, lastSeq, eventCount)
+      facts <- j.field("facts").collect { case o: J.Obj => o }.toRight("missing object 'facts'")
+    yield State(name, createdAt, repos, worktrees, tasks, sessions, notes, docs, lastSeq, eventCount, facts)
 
   private def repoToCacheJson(r: Repo): J =
     J.obj(
@@ -174,7 +194,8 @@ object Codec:
       "worktree" -> t.worktree.map(J.str).getOrElse(J.Null),
       "parent" -> t.parent.map(J.str).getOrElse(J.Null),
       "status" -> J.str(t.status),
-      "outcome" -> t.outcome.map(J.str).getOrElse(J.Null)
+      "outcome" -> t.outcome.map(J.str).getOrElse(J.Null),
+      "claim" -> t.claim.map(claimToJson).getOrElse(J.Null)
     )
 
   private def taskFromCacheJson(j: J): Either[String, Task] =
@@ -182,7 +203,10 @@ object Codec:
       id <- requiredStr(j, "id")
       title <- requiredStr(j, "title")
       status <- requiredStr(j, "status")
-    yield Task(id, title, optStr(j, "worktree"), optStr(j, "parent"), status, optStr(j, "outcome"))
+      claim <- j.field("claim") match
+        case Some(c: J.Obj) => claimFromJson(c).map(Some(_))
+        case _              => Right(None)
+    yield Task(id, title, optStr(j, "worktree"), optStr(j, "parent"), status, optStr(j, "outcome"), claim)
 
   private def sessionToCacheJson(s: Session): J =
     J.obj(

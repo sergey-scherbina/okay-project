@@ -57,7 +57,18 @@ class SchemaTest extends munit.FunSuite:
     ),
     "doc.close" -> J.obj("doc" -> J.str("d1"), "outcome" -> J.str("done")),
     "doc.reopen" -> J.obj("doc" -> J.str("d1")),
-    "doc.archive" -> J.obj("doc" -> J.str("d1"))
+    "doc.archive" -> J.obj("doc" -> J.str("d1")),
+    "task.claim" -> J.obj("task" -> J.str("t1"), "agent" -> J.str("claude"), "force" -> J.bool(true)),
+    "task.heartbeat" -> J.obj(
+      "task" -> J.str("t1"),
+      "agent" -> J.str("claude"),
+      "progress" -> J.str("tests written"),
+      "next" -> J.str("implement")
+    ),
+    "task.release" -> J.obj("task" -> J.str("t1"), "reason" -> J.str("stale")),
+    "state.patch" -> J.obj("patch" -> J.obj("step" -> J.str("build"), "old" -> J.Null)),
+    "state.reset" -> J.obj(),
+    "doc.append" -> J.obj("doc" -> J.str("d1"), "text" -> J.str("more"))
   )
 
   test("the schema covers every event type") {

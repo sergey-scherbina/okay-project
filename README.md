@@ -16,6 +16,21 @@ state = fold(history)         # current state is always derived, never edited
 Written in Scala 3 and compiled to Scala Native: a single small binary with no
 runtime dependencies.
 
+## Install
+
+```bash
+# wire the current project (uses a global okay if there is one,
+# otherwise installs a project-local copy under .okay-project/bin/)
+curl -fsSL https://raw.githubusercontent.com/sergey-scherbina/okay-project/main/install.sh | sh
+
+# options: --global (binary to ~/.local/bin, skills to ~/.claude/skills),
+#          --plugins (connect sergey-scherbina/agent-plugins), a project dir
+curl -fsSL https://raw.githubusercontent.com/sergey-scherbina/okay-project/main/install.sh | sh -s -- --plugins ~/work/my-project
+```
+
+The release ships a macOS arm64 binary; elsewhere `install.sh` builds from
+source (needs scala-cli and clang).
+
 ## Build
 
 Requires [scala-cli](https://scala-cli.virtuslab.org) and clang.
@@ -46,6 +61,10 @@ okay doc new sprint "Sprint 1: auth"
 okay doc new issue "Login redirect loop"
 okay doc new spec "Auth model"
 okay doc new backlog "Backlog"
+
+okay task claim implement-login --next "write the test"
+okay state update '{"step":"tests"}'
+okay doc new bug "Crash on empty input"
 
 okay context set "Current state: ..."
 okay chat new --id <session>
@@ -88,9 +107,24 @@ Any new event type is a new line; old lines are never changed.
 
 ## For AI agents
 
-The skill lives in [`skills/okay-project/SKILL.md`](skills/okay-project/SKILL.md).
-Install it by copying that directory into your agent's skills folder, e.g.
-`~/.claude/skills/okay-project/`, and make sure `okay` is on `PATH`.
+`okay install` (run by `install.sh`) makes a project agent-ready:
+
+- `.okay-project/bin/okay` - a committed launcher: the global `okay`, else the
+  project-local copy, so a fresh clone works the same way;
+- the `okay-project` and `okay-context` skills, installed from the binary itself
+  into `.claude/skills/`;
+- Claude Code hooks in `.claude/settings.json`: SessionStart records the session,
+  opens its chat log and briefs the agent (context, sprint, claims, facts, bugs);
+  Stop imports edited markdown and asks once for a context rewrite when the
+  history moved on; SessionEnd closes the session;
+- an MCP server (`okay mcp`, in `.mcp.json`) with the same operations as tools;
+- a short protocol block in `AGENTS.md`.
+
+Coordination features borrowed from other systems live in the history too:
+task claims with heartbeats (`okay task claim|heartbeat|release`), a fact store
+(`okay state`, RFC 7396 merge patches), and `bug` documents. Process skills
+(scrumban, bugs, policy, multi-agent, spec-dev, ...) are connected with
+`okay install --plugins`.
 
 ## Docs
 

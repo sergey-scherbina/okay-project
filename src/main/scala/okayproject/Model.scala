@@ -40,13 +40,32 @@ final case class Worktree(
     purpose: Option[String]
 )
 
+/** Who works on a task right now. `heartbeat` is the time of the last sign of
+  * life; a claim older than `Claim.StaleSeconds` may be taken over.
+  */
+final case class Claim(
+    agent: String,
+    since: String,
+    heartbeat: String,
+    progress: Option[String],
+    next: Option[String]
+):
+  def staleAt(now: String): Boolean =
+    (Time.epochFromIso(now), Time.epochFromIso(heartbeat)) match
+      case (Some(n), Some(h)) => n - h > Claim.StaleSeconds
+      case _                  => true
+
+object Claim:
+  val StaleSeconds: Long = 45L * 60L
+
 final case class Task(
     id: String,
     title: String,
     worktree: Option[String],
     parent: Option[String],
     status: String,
-    outcome: Option[String]
+    outcome: Option[String],
+    claim: Option[Claim] = None
 )
 
 final case class Session(
@@ -93,13 +112,17 @@ final case class State(
     notes: Vector[Note],
     docs: Map[String, Doc],
     lastSeq: Long,
-    eventCount: Long
+    eventCount: Long,
+    facts: J = J.Obj(Vector.empty)
 ):
   def worktreesOf(repo: String): Vector[Worktree] =
     worktrees.values.filter(_.repo == repo).toVector.sortBy(_.id)
 
   def openTasks: Vector[Task] =
     tasks.values.filter(_.status == "open").toVector.sortBy(_.id)
+
+  def claimedTasks: Vector[Task] =
+    tasks.values.filter(_.claim.nonEmpty).toVector.sortBy(_.id)
 
   def activeSessions: Vector[Session] =
     sessions.values.filter(_.active).toVector.sortBy(_.id)

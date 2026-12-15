@@ -9,9 +9,9 @@ import scala.jdk.CollectionConverters.*
   * humans use it instead of editing history by hand.
   */
 object Cli:
-  val Version = "0.10.0"
+  val Version = "0.11.0"
 
-  private final class CliError(message: String) extends Exception(message)
+  final class CliError(message: String) extends Exception(message)
 
   /** Ends the command with a non-zero exit code after it has printed its report. */
   private final class ExitCode(val code: Int) extends Exception
@@ -51,7 +51,13 @@ object Cli:
     "file",
     "from",
     "to",
-    "interval"
+    "interval",
+    "agent",
+    "progress",
+    "next",
+    "reason",
+    "bin",
+    "event"
   )
 
   def parseArgs(args: Vector[String]): Either[String, Parsed] =
@@ -86,7 +92,7 @@ object Cli:
   def run(args: Vector[String], cwd: Path): Int =
     parseArgs(args) match
       case Left(message) =>
-        System.err.println(s"okay: $message")
+        Console.err.println(s"okay: $message")
         1
       case Right(parsed) =>
         try
@@ -95,11 +101,22 @@ object Cli:
         catch
           case e: ExitCode => e.code
           case e: CliError =>
-            System.err.println(s"okay: ${e.getMessage}")
+            Console.err.println(s"okay: ${e.getMessage}")
             1
           case e: Exception =>
-            System.err.println(s"okay: unexpected error: ${Option(e.getMessage).getOrElse(e.toString)}")
+            Console.err.println(s"okay: unexpected error: ${Option(e.getMessage).getOrElse(e.toString)}")
             1
+
+  /** Runs a command with its stdout and stderr captured: (exit code, out, err). */
+  def capture(args: Vector[String], cwd: Path): (Int, String, String) =
+    val out = new java.io.ByteArrayOutputStream
+    val err = new java.io.ByteArrayOutputStream
+    val code = Console.withOut(new java.io.PrintStream(out, true, "UTF-8")) {
+      Console.withErr(new java.io.PrintStream(err, true, "UTF-8")) {
+        run(args, cwd)
+      }
+    }
+    (code, out.toString("UTF-8"), err.toString("UTF-8"))
 
   private def dispatch(p: Parsed, cwd: Path): Unit =
     p.positional.headOption match
@@ -130,7 +147,10 @@ object Cli:
           case Some("open")  => cmdTaskOpen(p, cwd)
           case Some("close") => cmdTaskClose(p, cwd)
           case Some("list")  => cmdTaskList(p, cwd)
-          case _             => throw new CliError("usage: okay task open|close|list ...")
+          case Some("claim")     => cmdTaskClaim(p, cwd)
+          case Some("heartbeat") => cmdTaskHeartbeat(p, cwd)
+          case Some("release")   => cmdTaskRelease(p, cwd)
+          case _             => throw new CliError("usage: okay task open|close|list|claim|heartbeat|release ...")
       case Some("session") =>
         p.positional.drop(1).headOption match
           case Some("start") => cmdSessionStart(p, cwd)
@@ -157,6 +177,10 @@ object Cli:
       case Some("schema")   => cmdSchema(p, cwd)
       case Some("history")  => cmdHistory(p, cwd)
       case Some("watch")    => cmdWatch(p, cwd)
+      case Some("state")    => cmdState(p, cwd)
+      case Some("install")  => Install.run(p, cwd)
+      case Some("hook")     => Hooks.run(p, cwd)
+      case Some("mcp")      => Mcp.serve(cwd)
       case Some(other) => throw new CliError(s"unknown command '$other' (try 'okay help')")
 
   // ---------------------------------------------------------------- commands
@@ -368,9 +392,71 @@ object Cli:
     else if tasks.isEmpty then println("no tasks")
     else
       tasks.foreach { task =>
-        val extra = task.worktree.fold("")(w => s"  [$w]") + task.outcome.fold("")(o => s"  -> $o")
+        val extra = task.worktree.fold("")(w => s"  [$w]") + task.outcome.fold("")(o => s"  -> $o") +
+          task.claim.fold("")(c => s"  ${claimLabel(c)}")
         println(s"${pad(task.id, 24)} ${pad(task.status, 7)} ${task.title}$extra")
       }
+
+  private def claimLabel(c: Claim): String =
+    val stale = if c.staleAt(Time.nowIso()) then "  STALE" else ""
+    s"claimed by ${c.agent}, heartbeat ${c.heartbeat}$stale" + c.next.fold("")(n => s", next: $n")
+
+  private def cmdTaskClaim(p: Parsed, cwd: Path): Unit =
+    val root = project(p, cwd)
+    val id = req(p.positional.drop(2).headOption, "task id")
+    val agent = p.value("agent").getOrElse(actor(p))
+    val data = J.Obj(
+      Vector("task" -> J.str(id), "agent" -> J.str(agent)) ++
+        (if p.flag("force") then Vector("force" -> J.bool(true)) else Vector.empty) ++
+        p.value("next").map(n => "next" -> J.str(n))
+    )
+    val event = checkedAppend(root, p, "task.claim", data)
+    println(s"claimed task $id for $agent  (${event.id})")
+
+  private def cmdTaskHeartbeat(p: Parsed, cwd: Path): Unit =
+    val root = project(p, cwd)
+    val id = req(p.positional.drop(2).headOption, "task id")
+    val data = J.Obj(
+      Vector("task" -> J.str(id), "agent" -> J.str(p.value("agent").getOrElse(actor(p)))) ++
+        p.value("progress").map(x => "progress" -> J.str(x)) ++
+        p.value("next").map(x => "next" -> J.str(x))
+    )
+    val event = checkedAppend(root, p, "task.heartbeat", data)
+    println(s"heartbeat task $id  (${event.id})")
+
+  private def cmdTaskRelease(p: Parsed, cwd: Path): Unit =
+    val root = project(p, cwd)
+    val id = req(p.positional.drop(2).headOption, "task id")
+    val data = J.Obj(Vector("task" -> J.str(id)) ++ p.value("reason").map(r => "reason" -> J.str(r)))
+    val event = checkedAppend(root, p, "task.release", data)
+    println(s"released task $id  (${event.id})")
+
+  // ------------------------------------------------------------- fact store
+
+  private def cmdState(p: Parsed, cwd: Path): Unit =
+    val root = project(p, cwd)
+    p.positional.drop(1).headOption.getOrElse("get") match
+      case "get" =>
+        val facts = stateAt(root, p).facts
+        val selected = p.positional.drop(2).foldLeft(Option(facts))((j, key) => j.flatMap(_.field(key)))
+        println(selected.fold("null")(j => if p.flag("json") then J.render(j) else J.renderPretty(j)))
+      case "update" =>
+        val raw = p.value("file") match
+          case Some(file) => readText(cwd.resolve(file).toAbsolutePath.normalize)
+          case None       => p.positional.drop(2).mkString(" ")
+        val patch = J.parse(raw).fold(e => throw new CliError(s"invalid JSON patch: $e"), identity)
+        val event = checkedAppend(root, p, "state.patch", J.obj("patch" -> patch))
+        println(J.renderPretty(loadState(root).facts))
+        Console.err.println(s"(${event.id})")
+      case "reset" =>
+        val event = checkedAppend(root, p, "state.reset", J.obj())
+        println(s"state reset  (${event.id})")
+      case "history" =>
+        val journal = loadJournal(root)
+        journal.events.filter(_.tpe.startsWith("state.")).foreach { e =>
+          println(s"${pad(e.id, 10)} ${pad(e.ts, 20)} ${pad(e.actor, 16)} ${e.tpe}  ${e.data.field("patch").fold("")(J.render)}")
+        }
+      case other => throw new CliError(s"unknown state command '$other' (get|update|reset|history)")
 
   private def cmdSessionStart(p: Parsed, cwd: Path): Unit =
     val root = project(p, cwd)
@@ -431,16 +517,26 @@ object Cli:
 
   // ------------------------------------------------------------ markdown docs
 
-  private val docKinds = Set("issue", "spec", "backlog", "sprint", "context", "chat")
+  private val docKinds = Set("issue", "spec", "backlog", "sprint", "context", "chat", "bug")
+
+  private val bugTemplate =
+    """## Repro
+      |
+      |## Expected
+      |
+      |## Actual
+      |
+      |## Notes
+      |""".stripMargin
 
   private def cmdDocNew(p: Parsed, cwd: Path): Unit =
     val root = project(p, cwd)
     val state = loadState(root)
-    val kind = req(p.positional.drop(2).headOption, "kind (issue|spec|backlog|sprint)")
+    val kind = req(p.positional.drop(2).headOption, "kind (issue|bug|spec|backlog|sprint)")
     val title = p.positional.drop(3).mkString(" ").trim
     if title.isEmpty then throw new CliError("usage: okay doc new <kind> <title...>")
     if !docKinds.contains(kind) then
-      throw new CliError(s"unknown doc kind '$kind' (issue|spec|backlog|sprint)")
+      throw new CliError(s"unknown doc kind '$kind' (issue|bug|spec|backlog|sprint)")
     val id = p.value("id").getOrElse {
       if kind == "backlog" || kind == "sprint" || kind == "context" then Util.unique(kind, state.allIds)
       else Util.unique(Util.slug(title), state.allIds)
@@ -451,6 +547,7 @@ object Cli:
       case "context" => s"${Journal.DirName}/context.md"
       case "chat"    => s"${Journal.DirName}/chats/$id.md"
       case "issue"   => s"${Journal.DirName}/issues/$id.md"
+      case "bug"     => s"${Journal.DirName}/bugs/$id.md"
       case _         => s"${Journal.DirName}/specs/$id.md"
     val file = Util.storedPath(root, path)
     val ownedByArchived = state.docs.values.exists(d => d.path == path && d.status == "archived")
@@ -460,7 +557,7 @@ object Cli:
       "kind" -> J.str(kind),
       "title" -> J.str(title),
       "path" -> J.str(path),
-      "body" -> J.str("")
+      "body" -> J.str(if kind == "bug" then s"# $title\n\n$bugTemplate" else "")
     )
     val event = checkedAppend(root, p, "doc.put", data)
     writeDoc(root, loadState(root).docs(id))
@@ -531,6 +628,12 @@ object Cli:
           val (added, removed) = Diff.stats(previous, body)
           previous = body
           DocVersion(event.seq, event.id, event.ts, event.tpe, added, removed, lineCount(body), "")
+        case "doc.append" =>
+          val text = event.data.strField("text").getOrElse("")
+          val body = if previous.isEmpty then text else s"$previous\n\n$text"
+          val (added, removed) = Diff.stats(previous, body)
+          previous = body
+          DocVersion(event.seq, event.id, event.ts, event.tpe, added, removed, lineCount(body), "")
         case _ =>
           DocVersion(
             event.seq,
@@ -559,7 +662,7 @@ object Cli:
       println(J.render(J.Arr(rows)))
     else
       versions.foreach { v =>
-        val stats = if v.tpe == "doc.put" then s"+${v.added}/-${v.removed}" else ""
+        val stats = if v.tpe == "doc.put" || v.tpe == "doc.append" then s"+${v.added}/-${v.removed}" else ""
         println(s"${pad(v.id, 10)} ${pad(v.ts, 20)} ${pad(v.tpe, 12)} ${pad(stats, 12)} ${pad(s"${v.lines} lines", 10)} ${v.detail}")
       }
 
@@ -570,7 +673,9 @@ object Cli:
 
   private def printDiff(root: Path, id: String, p: Parsed): Unit =
     val journal = loadJournal(root)
-    val puts = journal.events.filter(e => e.tpe == "doc.put" && e.data.strField("doc").contains(id))
+    val puts = journal.events.filter(e =>
+      (e.tpe == "doc.put" || e.tpe == "doc.append") && e.data.strField("doc").contains(id)
+    )
     if puts.isEmpty then throw new CliError(s"no versions of doc '$id'")
     val latest = puts.last.seq
     val previous = puts.dropRight(1).lastOption.map(_.seq).getOrElse(-1L)
@@ -701,6 +806,7 @@ object Cli:
     val metadata = root.resolve(Journal.DirName)
     val candidates =
       listMarkdown(metadata.resolve("issues")).map(path => "issue" -> path) ++
+        listMarkdown(metadata.resolve("bugs")).map(path => "bug" -> path) ++
         listMarkdown(metadata.resolve("specs")).map(path => "spec" -> path) ++
         listMarkdown(metadata.resolve("chats")).map(path => "chat" -> path) ++
         Vector(
@@ -1001,8 +1107,8 @@ object Cli:
     if text.isEmpty then throw new CliError("usage: okay chat append <id> <text...>")
     val doc = state.docs.getOrElse(id, throw new CliError(s"unknown doc '$id'"))
     if doc.kind != "chat" then throw new CliError(s"'$id' is a ${doc.kind}, not a chat")
-    val body = if doc.body.isEmpty then text else s"${doc.body}\n\n$text"
-    val event = appendDocBody(root, p, doc, body)
+    val event = checkedAppend(root, p, "doc.append", J.obj("doc" -> J.str(id), "text" -> J.str(Markdown.cleanBody(text))))
+    writeDoc(root, loadState(root).docs(id))
     println(s"appended to chat $id  (${event.id})")
 
   private def docFrontmatter(doc: Doc): Vector[(String, String)] =
@@ -1037,8 +1143,9 @@ object Cli:
     case "backlog" => 0
     case "sprint"  => 1
     case "issue"   => 2
-    case "spec"    => 3
-    case _         => 4
+    case "bug"     => 3
+    case "spec"    => 4
+    case _         => 5
 
   // ----------------------------------------------------------------- output
 
@@ -1078,7 +1185,10 @@ object Cli:
     val open = state.openTasks
     println()
     println(s"tasks (${open.size} open / ${state.tasks.size - open.size} closed)")
-    open.foreach(task => println(s"  ${pad(task.id, 24)} ${task.title}${task.worktree.fold("")(w => s"  [$w]")}"))
+    open.foreach { task =>
+      val claim = task.claim.fold("")(c => s"  ${claimLabel(c)}")
+      println(s"  ${pad(task.id, 24)} ${task.title}${task.worktree.fold("")(w => s"  [$w]")}$claim")
+    }
     println()
     println(s"sessions (${state.activeSessions.size} active / ${state.sessions.size} total)")
     state.activeSessions.foreach(session => println(s"  ${pad(session.id, 20)} ${session.agent}${session.task.fold("")(t => s"  task $t")}"))
@@ -1090,7 +1200,8 @@ object Cli:
       .sortBy(d => kindOrder(d.kind))
     println()
     println(s"docs (${state.docs.size})")
-    println(s"  issues  ${issues.count(_.status == "open")} open / ${issues.count(_.status == "closed")} closed    specs  $specs")
+    val bugs = state.docs.values.filter(_.kind == "bug").toVector
+    println(s"  issues  ${issues.count(_.status == "open")} open / ${issues.count(_.status == "closed")} closed    bugs  ${bugs.count(_.status == "open")} open    specs  $specs")
     val contextDoc = state.docs.values.find(d => d.kind == "context" && d.status == "open")
     val chats = state.docs.values.count(_.kind == "chat")
     println(s"  context ${contextDoc.fold("none")(d => s"${d.id}  updated ${d.updatedAt}")}")
@@ -1100,7 +1211,14 @@ object Cli:
       val progress = if items.isEmpty then "" else s"  ${items.count(_.checked)}/${items.size} done"
       println(s"  ${pad(d.kind, 8)} ${d.title}$progress")
     }
-    issues.filter(_.status == "open").sortBy(_.id).foreach(d => println(s"  ${pad(d.id, 24)} ${d.title}"))
+    (bugs ++ issues).filter(_.status == "open").sortBy(d => (d.kind, d.id)).foreach { d =>
+      println(s"  ${pad(d.id, 24)} ${pad(d.kind, 6)} ${d.title}")
+    }
+    state.facts match
+      case J.Obj(fields) if fields.nonEmpty =>
+        println()
+        println(s"state (${fields.size} keys)  ${fields.map(_._1).mkString(", ")}")
+      case _ => ()
     if state.notes.nonEmpty then
       println()
       println(s"notes (${state.notes.size})")
@@ -1123,7 +1241,7 @@ object Cli:
   private def foldState(events: Vector[Event]): State =
     Fold.fold(events).fold(error => throw new CliError(error.render), identity)
 
-  private def actor(p: Parsed): String =
+  def actor(p: Parsed): String =
     p.value("actor")
       .orElse(Option(System.getenv("OKAY_ACTOR")))
       .getOrElse {
@@ -1190,7 +1308,7 @@ object Cli:
       |  doctor [--json]                        verify history and recorded paths
       |  note <text...> [--tag T]... [--scope S] record a note
       |  rename <name...>                       rename the project
-      |  doc new <kind> <title...> [--id ID]    kind: issue|spec|backlog|sprint
+      |  doc new <kind> <title...> [--id ID]    kind: issue|bug|spec|backlog|sprint
       |  doc list [--kind K] [--status S] [--json]
       |  doc show <id> [--at SEQ] [--json]
       |  doc history <id> [--json]              every version of a document
@@ -1239,6 +1357,19 @@ object Cli:
       |  task open <title...> [--id ID] [--worktree W] [--parent T]
       |  task close <id> [--outcome TEXT]
       |  task list [--json]
+      |  task claim <id> [--agent A] [--force] [--next T]   take a task (stale after 45 min)
+      |  task heartbeat <id> [--progress T] [--next T]      keep the claim alive
+      |  task release <id> [--reason T]
+      |
+      |  state [get] [<key>...] [--json] [--at SEQ]  the project fact store
+      |  state update <json-merge-patch> | --file PATH
+      |  state reset
+      |  state history
+      |
+      |  install [--global] [--bin PATH] [--plugins] [--no-hooks] [--no-mcp]
+      |                                         wire okay into this project for agents
+      |  hook session-start|stop|session-end   Claude Code hook entry points (stdin JSON)
+      |  mcp                                    MCP server over stdio
       |
       |  session start <agent> [--id ID] [--task T]
       |  session end <id> [--summary TEXT]

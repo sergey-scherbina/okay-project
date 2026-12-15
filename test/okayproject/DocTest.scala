@@ -130,3 +130,14 @@ class DocTest extends munit.FunSuite:
     )
     assert(Fold.fold(events).isLeft)
   }
+
+  test("doc.append adds a paragraph without restating the body") {
+    val events = Vector(
+      init,
+      put(1, "c", "chat", "C", "chats/c.md"),
+      ev(2, "doc.append", J.obj("doc" -> J.str("c"), "text" -> J.str("one"))),
+      ev(3, "doc.append", J.obj("doc" -> J.str("c"), "text" -> J.str("two")))
+    )
+    assertEquals(Fold.fold(events).toOption.get.docs("c").body, "one\n\ntwo")
+    assert(Fold.fold(Vector(init, ev(1, "doc.append", J.obj("doc" -> J.str("x"), "text" -> J.str("t"))))).isLeft)
+  }

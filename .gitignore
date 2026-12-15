@@ -1,7 +1,7 @@
 .scala-build/
 .bsp/
 .vscode/
-okay
+/okay
 *.log
 .okay-project/journal.lock
 .okay-project/snapshot.json

@@ -16,13 +16,19 @@ object Schema:
     "worktree.remove",
     "task.open",
     "task.close",
+    "task.claim",
+    "task.heartbeat",
+    "task.release",
     "session.start",
     "session.end",
     "note.add",
     "doc.put",
+    "doc.append",
     "doc.close",
     "doc.reopen",
-    "doc.archive"
+    "doc.archive",
+    "state.patch",
+    "state.reset"
   )
 
   private def string: J = J.obj("type" -> J.str("string"))
@@ -73,6 +79,21 @@ object Schema:
       "parent" -> identifier
     ),
     "task.close" -> objectOf(Vector("task"), "task" -> identifier, "outcome" -> string),
+    "task.claim" -> objectOf(
+      Vector("task", "agent"),
+      "task" -> identifier,
+      "agent" -> identifier,
+      "force" -> J.obj("type" -> J.str("boolean")),
+      "next" -> string
+    ),
+    "task.heartbeat" -> objectOf(
+      Vector("task"),
+      "task" -> identifier,
+      "agent" -> identifier,
+      "progress" -> string,
+      "next" -> string
+    ),
+    "task.release" -> objectOf(Vector("task"), "task" -> identifier, "reason" -> string),
     "session.start" -> objectOf(
       Vector("session", "agent"),
       "session" -> identifier,
@@ -97,16 +118,20 @@ object Schema:
           J.str("backlog"),
           J.str("sprint"),
           J.str("context"),
-          J.str("chat")
+          J.str("chat"),
+          J.str("bug")
         )
       ),
       "title" -> string,
       "path" -> string,
       "body" -> string
     ),
+    "doc.append" -> objectOf(Vector("doc", "text"), "doc" -> identifier, "text" -> string),
     "doc.close" -> objectOf(Vector("doc"), "doc" -> identifier, "outcome" -> string),
     "doc.reopen" -> objectOf(Vector("doc"), "doc" -> identifier),
-    "doc.archive" -> objectOf(Vector("doc"), "doc" -> identifier)
+    "doc.archive" -> objectOf(Vector("doc"), "doc" -> identifier),
+    "state.patch" -> objectOf(Vector("patch"), "patch" -> J.obj("type" -> J.str("object"))),
+    "state.reset" -> objectOf(Vector())
   )
 
   def document: J =

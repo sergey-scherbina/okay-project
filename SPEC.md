@@ -1,6 +1,6 @@
 # okay-project specification
 
-Status: **v0.10 (MVP)**, implemented by the `okay` CLI.
+Status: **v0.11**, implemented by the `okay` CLI.
 Language: Scala 3, compiled to Scala Native.
 
 ## 1. The idea
@@ -51,8 +51,18 @@ you need them.
     sprint.md
     issues/
       <id>.md
+    bugs/
+      <id>.md
     specs/
       <id>.md
+    chats/
+      <id>.md
+    bin/
+      okay            launcher (committed): global okay, else okay-local
+      okay-local      project-local binary (not committed)
+    .hook-state/      transient hook bookkeeping (not committed)
+  .claude/            written by `okay install`: skills, hooks (settings.json)
+  .mcp.json           written by `okay install`: the `okay` MCP server
 ```
 
 The root is found by walking up from the current directory until
@@ -101,7 +111,7 @@ fold, otherwise nothing is written. The old journal is copied to
 `journal.jsonl.bak-<ts>`, the snapshot cache is cleared, and a note records the
 merge.
 
-## 5. Event catalog (v0.10)
+## 5. Event catalog (v0.11)
 
 Every `data` field is optional unless marked required.
 
@@ -120,14 +130,35 @@ every type against it.
 | `worktree.retarget` | `worktree` req, `branch` req | changes the branch recorded for a worktree |
 | `worktree.remove` | `worktree` req | unregisters a worktree |
 | `task.open` | `task` req, `title` req, `worktree`, `parent` | opens a task |
-| `task.close` | `task` req, `outcome` | closes an open task |
+| `task.close` | `task` req, `outcome` | closes an open task and drops its claim |
+| `task.claim` | `task` req, `agent` req, `force` (bool), `next` | claims an open task for an agent |
+| `task.heartbeat` | `task` req, `agent`, `progress`, `next` | refreshes the claim's heartbeat |
+| `task.release` | `task` req, `reason` | drops the claim |
 | `session.start` | `session` req, `agent` req, `task` | starts an agent session |
 | `session.end` | `session` req, `summary` | ends an active session |
 | `note.add` | `note` req, `text` req, `tags` (array), `scope` | appends a note |
 | `doc.put` | `doc` req, `body`; new docs also `kind`, `title`, `path` | creates or updates a markdown document |
+| `doc.append` | `doc` req, `text` req | appends a paragraph to a document body (chat logs) |
 | `doc.close` | `doc` req, `outcome` | closes a document |
 | `doc.reopen` | `doc` req | reopens a closed document |
 | `doc.archive` | `doc` req | archives a document (terminal) |
+| `state.patch` | `patch` req (object) | merges an RFC 7396 merge patch into the fact store |
+| `state.reset` | - | empties the fact store |
+
+**Claims.** A claim is `{agent, since, heartbeat, progress?, next?}`. It is
+stale when the event being folded is more than 45 minutes after its last
+heartbeat. `task.claim` is refused while another agent holds a live claim
+(unless `force`), when the same agent already holds it, and on a closed task.
+`task.heartbeat` is refused on an unclaimed task and from another agent.
+Staleness is computed from event timestamps, so the fold stays deterministic.
+
+**Fact store.** `facts` is one JSON object, empty at first. `state.patch`
+applies RFC 7396: an object merges recursively, `null` deletes a key, anything
+else replaces the value; an existing key keeps its position. A non-object patch
+is refused. Every previous value can be recovered by folding a prefix.
+
+`doc.append` adds `text` after a blank line (or as the whole body when empty)
+without restating the body, so an append-only log costs its own size per entry.
 
 `worktree.add` records a worktree; it does not require one to exist on disk.
 The CLI's `--git` flag additionally creates/removes the real git worktree.
@@ -140,10 +171,11 @@ State is:
 name, createdAt,
 repos:    id -> {path, kind, url?, defaultBranch?}
 worktrees:id -> {repo, path, branch, purpose?}
-tasks:    id -> {title, worktree?, parent?, status, outcome?}
+tasks:    id -> {title, worktree?, parent?, status, outcome?, claim?}
 sessions: id -> {agent, task?, active, summary?}
 notes:    ordered list of {text, tags, scope?, ts}
 docs:     id -> {kind, title, path, status, body, outcome?, createdAt, updatedAt}
+facts:    one JSON object (the fact store)
 lastSeq, eventCount
 ```
 
@@ -156,9 +188,10 @@ error carrying its `seq`. Invariants:
 - a repository with worktrees cannot be removed;
 - `task.worktree`, `task.parent` and `session.task` must exist;
 - a task closes once, a session ends once;
+- a task is claimed by at most one agent; a live claim is taken over only with `force`;
 - doc paths are unique among non-archived documents; at most one active `backlog`, `sprint` and `context`;
   a closed doc can be reopened, an archived doc is frozen;
-- unknown event types are rejected in v0.10 (see §13).
+- unknown event types are rejected in v0.11 (see §13).
 
 Commands validate an event against the folded state *before* appending it, so a
 journal written through `okay` never violates these invariants. `okay doctor`
@@ -185,6 +218,7 @@ same history:
 | `context` | `.okay-project/context.md` | one active |
 | `chat` | `.okay-project/chats/<id>.md` | many |
 | `issue` | `.okay-project/issues/<id>.md` | many |
+| `bug` | `.okay-project/bugs/<id>.md` | many (created with a repro/expected/actual template) |
 | `spec` | `.okay-project/specs/<id>.md` | many |
 
 **The file is a view; the history stores the body.** Every version of the
@@ -333,6 +367,14 @@ okay worktree retarget <id> <branch>
 okay task open <title...> [--id ID] [--worktree W] [--parent T]
 okay task close <id> [--outcome TEXT]
 okay task list [--json]
+okay task claim <id> [--agent A] [--force] [--next T]
+okay task heartbeat <id> [--agent A] [--progress T] [--next T]
+okay task release <id> [--reason T]
+
+okay state [get] [<key>...] [--json] [--at SEQ]
+okay state update <json-merge-patch> | --file PATH
+okay state reset
+okay state history
 
 okay session start <agent> [--id ID] [--task T]
 okay session end <id> [--summary TEXT]
@@ -374,7 +416,13 @@ okay schema [--write]
 
 okay history merge <journal|project> [--dry-run]
 okay watch [--interval MS] [--once]
+
+okay install [--root DIR] [--bin PATH] [--global] [--plugins] [--log-prompts] [--no-hooks] [--no-mcp]
+okay hook session-start|stop|session-end|prompt     (stdin: the hook's JSON)
+okay mcp                                            (MCP over stdio)
 ```
+
+`--agent` defaults to the actor.
 
 Global options: `--root DIR`, `--actor NAME`, `--json` (where supported).
 Exit code `0` on success, `1` on any error (message on stderr) and on a dirty
@@ -401,12 +449,60 @@ The `okay` CLI is the only writer. An agent should:
 9. End the session by rewriting `okay context set ...` to the new correct
    state.
 
+With several agents, claim a task before working on it
+(`okay task claim <id>`), heartbeat while working, and release or close it.
+Keep facts that must survive a lost conversation in `okay state`.
+
 Never edit `journal.jsonl` by hand. If `okay` is not installed, read the
 journal read-only and do not append.
 
+### Agent integration
+
+`okay install` wires a project so the protocol does not depend on memory:
+
+- **Binary.** The committed launcher `.okay-project/bin/okay` runs the first
+  `okay` on PATH (other than itself), else `.okay-project/bin/okay-local`. With
+  `--bin PATH` the given binary is copied to `okay-local`. `install.sh` passes
+  `--bin` only when no global `okay` exists. Without any binary the launcher
+  exits 0 for `hook` and 127 otherwise. `--global --bin PATH` copies the binary
+  to `~/.local/bin/okay` and the skills to `~/.claude/skills`.
+- **Skills.** `okay-project` and `okay-context` are embedded in the binary
+  (`Skills.scala`, generated from `skills/` by `scripts/embed-skills.sh`) and
+  written to `.claude/skills/`, so they always match the binary.
+- **Hooks.** `.claude/settings.json` gets SessionStart, Stop and SessionEnd
+  hooks that call the launcher, plus `env.OKAY_ACTOR=agent:claude` when unset.
+  Other settings and hooks are kept; okay's own entries are replaced, so
+  reinstalling is idempotent. `--log-prompts` adds UserPromptSubmit.
+  - `session-start` records `session.start` with id `cc-<first 8 alphanumerics
+    of the harness session id>` (once), opens the chat of the same id, writes
+    `OKAY_SESSION`/`OKAY_ACTOR` to `$CLAUDE_ENV_FILE`, and prints a briefing:
+    context, sprint, claims, facts, open bugs.
+  - `stop` runs `doc sync`; when the session has events after its last context
+    update (ignoring its own session and chat events) it returns
+    `{"decision":"block"}` asking for a context rewrite, at most once per 10
+    such events (`.hook-state/<session>.nudge`); never when `stop_hook_active`.
+  - `session-end` records `session.end` and captures the snapshot.
+  - `prompt` appends the user's prompt to the session chat with `doc.append`.
+  - A hook outside a project does nothing; a hook error goes to stderr with
+    exit code 0.
+- **MCP.** `.mcp.json` gets server `okay` (`okay mcp`). Tools: `status`,
+  `context_get`, `context_set`, `log`, `doctor`, `state_get`, `state_update`,
+  `state_reset`, `task_list`, `task_open`, `task_close`, `task_claim`,
+  `task_heartbeat`, `task_release`, `note`, `doc_list`, `doc_show`, `doc_new`,
+  `doc_close`, `doc_sync`, `backlog`, `sprint`, `chat_append`. Each call runs the
+  matching CLI command, so writes are the same validated appends.
+- **Instructions.** A block between `<!-- okay-project:begin -->` and
+  `<!-- okay-project:end -->` is written to `AGENTS.md` (or `CLAUDE.md` when
+  only that exists) and replaced on reinstall.
+- **Process skills.** `--plugins` adds `sergey-scherbina/agent-plugins` at
+  `.agents/plugins` (a submodule in a git repo, a clone otherwise). Their
+  artefacts map onto okay: scrumban boards -> backlog/sprint, `BUGS.md` -> `bug`
+  documents, claim files -> task claims, rozum `state.json` -> `okay state`,
+  spec-dev specs -> `spec` documents.
+
 ## 13. Extensibility and versioning
 
-- New event types are additive in principle. v0.10 folds strictly, so a reader
+- New event types are additive in principle. v0.11 folds strictly, so a reader
   must be upgraded before a writer starts emitting new types.
 - `data` objects may gain optional fields; readers ignore unknown fields.
 - There is no schema-version field yet; `project.init` anchors the history.
@@ -416,7 +512,7 @@ journal read-only and do not append.
 
 ## 14. MVP limits, roadmap
 
-Not in v0.10: undo, remote sync, worktree auto-discovery, a built-in editor,
+Not in v0.11: undo, remote sync, worktree auto-discovery, a built-in editor,
 automatic snapshot refresh, and non-polling file watching.
 
 Roadmap: `export`/`import`, merging more than two journals at once, git hooks

@@ -2,9 +2,10 @@
 id: project-fact-store
 kind: issue
 title: Project fact store
-status: open
+status: closed
 created: 2026-12-15T06:37:51Z
-updated: 2026-12-15T06:37:51Z
+updated: 2026-12-15T06:49:05Z
+outcome: done in v0.11
 ---
 
 # Project fact store

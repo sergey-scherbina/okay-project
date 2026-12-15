@@ -2,9 +2,10 @@
 id: install-with-local-fallback
 kind: issue
 title: Install with local fallback
-status: open
+status: closed
 created: 2026-12-15T06:37:51Z
-updated: 2026-12-15T06:37:51Z
+updated: 2026-12-15T06:49:05Z
+outcome: done in v0.11
 ---
 
 # Install with local fallback

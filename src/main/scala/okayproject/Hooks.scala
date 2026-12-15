@@ -1,0 +1,165 @@
+package okayproject
+
+import java.nio.charset.StandardCharsets.UTF_8
+import java.nio.file.{Files, Path, Paths, StandardOpenOption}
+
+/** Claude Code hook entry points: `okay hook <name>` with the hook's JSON on
+  * stdin. A hook never fails the agent: outside a project it does nothing, and
+  * every error is reported on stderr with exit code 0.
+  */
+object Hooks:
+  val Agent = "claude"
+  private val NudgeEvery = 10
+
+  def run(p: Cli.Parsed, cwd: Path): Unit =
+    val name = p.positional.drop(1).headOption.getOrElse("")
+    val payload = J.parse(readStdin()).getOrElse(J.Obj(Vector.empty))
+    val dir = payload.strField("cwd").map(Paths.get(_)).getOrElse(cwd)
+    Journal.findRoot(dir).foreach { root =>
+      try
+        val hook = Hook(root, payload, p.value("actor").orElse(Option(System.getenv("OKAY_ACTOR"))).getOrElse(s"agent:$Agent"))
+        name match
+          case "session-start" => print(hook.sessionStart())
+          case "stop"          => hook.stop().foreach(println)
+          case "session-end"   => hook.sessionEnd()
+          case "prompt"        => hook.prompt()
+          case other           => Console.err.println(s"okay hook: unknown hook '$other'")
+      catch case e: Exception => Console.err.println(s"okay hook $name: ${Option(e.getMessage).getOrElse(e.toString)}")
+    }
+
+  /** `cc-` and the first 8 characters of the harness session id. */
+  def sessionId(payload: J): String =
+    val raw = payload.strField("session_id").getOrElse("unknown").filter(_.isLetterOrDigit).toLowerCase
+    s"cc-${raw.take(8)}"
+
+  private def readStdin(): String =
+    val out = new java.io.ByteArrayOutputStream
+    val buffer = new Array[Byte](8192)
+    try
+      var n = System.in.read(buffer)
+      while n >= 0 do
+        out.write(buffer, 0, n)
+        n = System.in.read(buffer)
+    catch case _: java.io.IOException => ()
+    out.toString("UTF-8")
+
+  final case class Hook(root: Path, payload: J, actor: String):
+    val sid: String = sessionId(payload)
+
+    private def cli(args: String*): (Int, String, String) =
+      Cli.capture(Vector("--root", root.toString, "--actor", actor) ++ args, root)
+
+    private def state(): State = Journal.loadState(root).fold(e => throw new Cli.CliError(e), identity)
+
+    def sessionStart(): String =
+      val before = state()
+      if !before.sessions.contains(sid) then cli("session", "start", Agent, "--id", sid)
+      if !before.docs.contains(sid) then
+        cli("chat", "new", "--id", sid, s"Claude Code session ${Time.nowIso().take(10)} ($sid)")
+      exportEnv()
+      briefing(state())
+
+    private def exportEnv(): Unit =
+      Option(System.getenv("CLAUDE_ENV_FILE")).filter(_.nonEmpty).foreach { file =>
+        val lines = s"export OKAY_SESSION=$sid\nexport OKAY_ACTOR=$actor\n"
+        Files.write(Paths.get(file), lines.getBytes(UTF_8), StandardOpenOption.CREATE, StandardOpenOption.APPEND)
+      }
+
+    def briefing(st: State): String =
+      val sb = new StringBuilder
+      def line(s: String = ""): Unit = sb.append(s).append('\n')
+      line(s"# okay-project: ${st.name}")
+      line()
+      line(s"This session is `$sid` in the project history; its raw log is chat `$sid`")
+      line(s"(`okay chat append $sid \"...\"`). Claim tasks before working on them")
+      line("(`okay task claim <id>`), record decisions with `okay note`, and before you")
+      line("finish rewrite the context (`okay context set --file <path>`) so it is true")
+      line("at the end of this session. Use `.okay-project/bin/okay` if `okay` is not on PATH.")
+      st.docs.values.find(d => d.kind == "context" && d.status == "open").foreach { d =>
+        line()
+        line("## Context")
+        line()
+        line(d.body.trim)
+      }
+      val sprint = cli("sprint")
+      if sprint._1 == 0 then
+        line()
+        line("## Sprint")
+        line()
+        line(sprint._2.trim)
+      val claimed = st.claimedTasks
+      if claimed.nonEmpty then
+        line()
+        line("## Claimed tasks")
+        line()
+        val now = Time.nowIso()
+        claimed.foreach { t =>
+          val c = t.claim.get
+          val stale = if c.staleAt(now) then " (STALE)" else ""
+          line(s"- ${t.id}: ${c.agent}, heartbeat ${c.heartbeat}$stale${c.next.fold("")(n => s", next: $n")}")
+        }
+      st.facts match
+        case J.Obj(fields) if fields.nonEmpty =>
+          line()
+          line("## State (`okay state`)")
+          line()
+          line(J.renderPretty(st.facts))
+        case _ => ()
+      val bugs = st.docs.values.filter(d => d.kind == "bug" && d.status == "open").toVector.sortBy(_.id)
+      if bugs.nonEmpty then
+        line()
+        line("## Open bugs")
+        line()
+        bugs.foreach(b => line(s"- ${b.id}: ${b.title}"))
+      sb.toString
+
+    /** A JSON decision when the agent should rewrite the context first. */
+    def stop(): Option[String] =
+      if payload.boolField("stop_hook_active").contains(true) then None
+      else
+        val journal = Journal.parse(root).fold(e => throw new Cli.CliError(e), identity)
+        journal.events.find(e => e.tpe == "session.start" && e.data.strField("session").contains(sid)) match
+          case None => None
+          case Some(start) =>
+            cli("doc", "sync")
+            val events = Journal.parse(root).fold(e => throw new Cli.CliError(e), identity).events
+            val contextId = state().docs.values.find(d => d.kind == "context" && d.status == "open").map(_.id)
+            def isContext(e: Event): Boolean =
+              e.tpe == "doc.put" && contextId.exists(id => e.data.strField("doc").contains(id))
+            def isOwn(e: Event): Boolean =
+              e.tpe.startsWith("session.") || e.data.strField("doc").contains(sid)
+            val since = events.filter(_.seq > start.seq)
+            val lastContext = since.filter(isContext).lastOption.map(_.seq).getOrElse(start.seq)
+            val pending = since.filter(e => e.seq > lastContext && !isOwn(e) && !isContext(e))
+            val lastNudge = readNudge()
+            val due = pending.nonEmpty && lastNudge.forall(n => pending.count(_.seq > n) >= NudgeEvery)
+            if !due then None
+            else
+              writeNudge(events.last.seq)
+              val reason =
+                s"okay-project: this session added ${pending.size} event(s) to the project history " +
+                  "but the context does not reflect them yet. Rewrite it so it is true now " +
+                  "(`okay context set --file <path>`: present tense, about a page, drop what is no longer true), " +
+                  s"and append anything worth keeping to chat `$sid`. If nothing changed that the context should say, just finish."
+              Some(J.render(J.obj("decision" -> J.str("block"), "reason" -> J.str(reason))))
+
+    def sessionEnd(): Unit =
+      if state().sessions.get(sid).exists(_.active) then
+        val reason = payload.strField("reason").getOrElse("ended")
+        cli("session", "end", sid, "--summary", s"session ended ($reason)")
+      cli("snapshot", "capture")
+
+    def prompt(): Unit =
+      payload.strField("prompt").filter(_.trim.nonEmpty).foreach { text =>
+        if state().docs.get(sid).exists(_.kind == "chat") then
+          cli("chat", "append", sid, "--", s"**user** ${Time.nowIso()}\n\n${text.trim}")
+      }
+
+    private def nudgeFile: Path = root.resolve(s"${Journal.DirName}/.hook-state/$sid.nudge")
+
+    private def readNudge(): Option[Long] =
+      if Files.exists(nudgeFile) then new String(Files.readAllBytes(nudgeFile), UTF_8).trim.toLongOption else None
+
+    private def writeNudge(seq: Long): Unit =
+      Files.createDirectories(nudgeFile.getParent)
+      Files.write(nudgeFile, seq.toString.getBytes(UTF_8))
