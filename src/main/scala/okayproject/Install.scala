@@ -70,6 +70,7 @@ object Install:
       }
       println(s"skills   ${home.resolve(".claude/skills")} (global)")
     writeIgnore(root)
+    writeMergeDrivers(root, useLauncher)
     if !p.flag("no-hooks") then
       updateJson(root.resolve(".claude/settings.json"))(withHooks(_, p.flag("log-prompts"), hookCommand(root, useLauncher)))
       println("hooks    .claude/settings.json  SessionStart, Stop, SessionEnd" + (if p.flag("log-prompts") then ", UserPromptSubmit" else ""))
@@ -144,6 +145,34 @@ object Install:
     val lines = kept ++ wanted.filterNot(kept.contains)
     if lines != existing.filter(_.nonEmpty) || !Files.exists(file) then
       Files.write(file, (lines.mkString("\n") + "\n").getBytes(UTF_8))
+
+  val gitAttributes: Vector[String] = Vector(
+    "journal.jsonl merge=okay-journal",
+    "snapshot.json merge=okay-view",
+    "*.md merge=okay-view"
+  )
+
+  /** Branches that both appended to the journal merge without a conflict:
+    * `<dir>/.gitattributes` (committed) names the drivers, the clone's git
+    * config defines them. Without the config git falls back to a text merge.
+    */
+  private def writeMergeDrivers(root: Path, useLauncher: Boolean): Unit =
+    val file = Journal.dir(root).resolve(".gitattributes")
+    val existing = if Files.exists(file) then readText(file).split("\n").toVector.filter(_.nonEmpty) else Vector.empty
+    val lines = existing ++ gitAttributes.filterNot(existing.contains)
+    if lines != existing || !Files.exists(file) then
+      Files.write(file, (lines.mkString("\n") + "\n").getBytes(UTF_8))
+    if Git.exec(root, "rev-parse", "--git-dir").ok then
+      val okay = if useLauncher then shellQuote(root.resolve(launcher(root)).toAbsolutePath.normalize.toString) else "okay"
+      Vector("journal" -> "okay journal merge", "view" -> "okay document view (rendered by doc sync)").foreach {
+        case (kind, name) =>
+          Git.exec(root, "config", s"merge.okay-$kind.name", name)
+          Git.exec(root, "config", s"merge.okay-$kind.driver", s"$okay merge-driver $kind %O %A %B %P")
+      }
+      println(s"merge    ${Journal.dirName(root)}/.gitattributes  git drivers okay-journal, okay-view")
+
+  private def shellQuote(s: String): String =
+    if s.forall(c => c.isLetterOrDigit || "/._-+".contains(c)) then s else "'" + s.replace("'", "'\\''") + "'"
 
   def writeSkills(dir: Path): Unit =
     Skills.files.foreach { case (relative, text) =>

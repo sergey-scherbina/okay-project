@@ -83,6 +83,46 @@ object Git:
               exec(root, "reset", "-q", "--", dir)
               Left(commit.out)
 
+  /** Views (markdown documents) that a merge kept as they were on our side
+    * are listed in `<git dir>/okay-stale-views`; the next `doc sync` renders
+    * them from the merged history instead of importing them.
+    */
+  val StaleViewsFile = "okay-stale-views"
+
+  private def gitPath(cwd: Path, args: String*): Option[Path] =
+    val r = exec(cwd, args*)
+    if r.ok && r.out.nonEmpty then Some(java.nio.file.Paths.get(r.out)) else None
+
+  private def staleFile(cwd: Path): Option[Path] =
+    gitPath(cwd, "rev-parse", "--absolute-git-dir").map(_.resolve(StaleViewsFile))
+
+  def markStaleView(cwd: Path, path: String): Unit =
+    staleFile(cwd).foreach { file =>
+      Files.write(
+        file,
+        (path + "\n").getBytes(UTF_8),
+        java.nio.file.StandardOpenOption.CREATE,
+        java.nio.file.StandardOpenOption.APPEND
+      )
+    }
+
+  /** The marked views, as real paths. */
+  def staleViews(cwd: Path): Set[Path] =
+    (for
+      file <- staleFile(cwd).filter(Files.isRegularFile(_))
+      top <- gitPath(cwd, "rev-parse", "--show-toplevel")
+    yield new String(Files.readAllBytes(file), UTF_8)
+      .split("\n")
+      .toVector
+      .filter(_.nonEmpty)
+      .map(line => top.resolve(line))
+      .filter(Files.exists(_))
+      .map(_.toRealPath())
+      .toSet).getOrElse(Set.empty)
+
+  def clearStaleViews(cwd: Path): Unit =
+    staleFile(cwd).foreach(Files.deleteIfExists(_))
+
   private def readAll(in: InputStream): String =
     val buffer = new java.io.ByteArrayOutputStream
     val chunk = new Array[Byte](8192)

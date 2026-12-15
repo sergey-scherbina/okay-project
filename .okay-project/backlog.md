@@ -4,7 +4,7 @@ kind: backlog
 title: Backlog
 status: open
 created: 2026-12-14T21:37:07Z
-updated: 2026-12-15T07:14:26Z
+updated: 2026-12-15T07:25:06Z
 ---
 
 - [x] snapshot-cache  Snapshot cache
@@ -32,3 +32,4 @@ updated: 2026-12-15T07:14:26Z
 - [x] retire-duplicate-fact-stores  Retire duplicate fact stores
 - [x] all-project-state-in-git  All project state in git
 - [x] okay-dir-and-global-okay  Metadata in .okay/project and the global okay
+- [x] journal-merge-in-git  Journal merge in git

@@ -25,6 +25,8 @@ okay status --json     # current state + live git info, machine readable
 okay log --limit 30    # recent history, to recover context
 okay snapshot          # state cache status (ignored if invalid)
 okay history merge <journal|project>  # combine a fork (backs up first)
+# git merge/rebase merge the journal by itself (drivers from `okay install`);
+# afterwards run `okay doc sync` so the markdown views match the merged history
 okay watch             # import markdown edits while you work
 ```
 

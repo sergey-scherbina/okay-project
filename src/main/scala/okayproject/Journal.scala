@@ -197,6 +197,22 @@ object Journal:
       }
     }
 
+  /** The git merge driver: merges the journal `theirs` into `ours` in place.
+    * Same rules as `merge`, but no backup and no note: the result is what the
+    * merge commit records.
+    */
+  def mergeFiles(ours: Path, theirs: Path): Either[String, MergeReport] =
+    for
+      local <- parseJournalFile(ours)
+      remote <- parseJournalFile(theirs)
+      merged <- mergeEvents(local, remote)
+      report <-
+        try
+          Files.write(ours, (renumber(merged._1, None).mkString("\n") + "\n").getBytes(UTF_8))
+          Right(merged._2)
+        catch case e: Exception => Left(s"cannot write merged journal: ${e.getMessage}")
+    yield report
+
   /** The pure part of a merge: shared prefix, ordered tails, deduplicated. */
   private[okayproject] def mergeEvents(
       local: Vector[Event],

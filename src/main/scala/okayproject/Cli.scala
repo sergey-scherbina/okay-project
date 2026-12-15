@@ -9,7 +9,7 @@ import scala.jdk.CollectionConverters.*
   * humans use it instead of editing history by hand.
   */
 object Cli:
-  val Version = "0.12.0"
+  val Version = "0.13.0"
 
   final class CliError(message: String) extends Exception(message)
 
@@ -183,6 +183,7 @@ object Cli:
       case Some("hook")     => Hooks.run(p, cwd)
       case Some("mcp")      => Mcp.serve(cwd)
       case Some("commit")   => cmdCommit(p, cwd)
+      case Some("merge-driver") => cmdMergeDriver(p, cwd)
       case Some(other) => throw new CliError(s"unknown command '$other' (try 'okay help')")
 
   // ---------------------------------------------------------------- commands
@@ -780,6 +781,25 @@ object Cli:
       Snapshot.clear(root)
       println("snapshot   cleared")
 
+  /** `git merge` calls this for files in the metadata directory (see
+    * `.gitattributes` written by `okay install`): `%O %A %B %P`.
+    */
+  private def cmdMergeDriver(p: Parsed, cwd: Path): Unit =
+    val usage = "usage: okay merge-driver journal|view <ancestor> <ours> <theirs> [<path>]"
+    val args = p.positional.drop(1)
+    if args.length < 4 then throw new CliError(usage)
+    val ours = cwd.resolve(args(2))
+    val theirs = cwd.resolve(args(3))
+    args(0) match
+      case "journal" =>
+        val report = orFail(Journal.mergeFiles(ours, theirs))
+        Console.err.println(
+          s"okay: merged the journal (${report.localTail} + ${report.remoteTail} events after ${report.origin} shared); run 'okay doc sync' to refresh the documents"
+        )
+      case "view" =>
+        args.lift(4).filter(_.endsWith(".md")).foreach(path => Git.markStaleView(cwd, path))
+      case _ => throw new CliError(usage)
+
   private def cmdDocSync(p: Parsed, cwd: Path): Unit =
     val root = project(p, cwd)
     val check = p.flag("check")
@@ -799,6 +819,8 @@ object Cli:
     val state = loadState(root)
     val changes = Vector.newBuilder[String]
     val warnings = Vector.newBuilder[String]
+    val stale = Git.staleViews(root)
+    def isStale(file: Path): Boolean = stale.nonEmpty && stale.contains(file.toRealPath())
 
     // Docs already in the history: is the file newer than the recorded body?
     state.docs.values.filter(_.status != "archived").toVector.sortBy(_.id).foreach { doc =>
@@ -807,16 +829,18 @@ object Cli:
       else
         val parsed = Markdown.parse(readText(file))
         val body = Markdown.cleanBody(parsed.body)
-        if body != doc.body then changes += s"changed   ${doc.id}  ${doc.path}"
-        parsed.get("title").filter(t => t.nonEmpty && t != doc.title).foreach { _ =>
-          changes += s"retitled  ${doc.id}  ${doc.path}"
-        }
-        parsed.get("status").filter(s => s.nonEmpty && s != doc.status).foreach { s =>
-          warnings += s"${doc.id}: frontmatter status '$s' is ignored (use 'okay doc close|archive')"
-        }
-        parsed.get("kind").filter(k => k.nonEmpty && k != doc.kind).foreach { k =>
-          warnings += s"${doc.id}: frontmatter kind '$k' is ignored"
-        }
+        if isStale(file) then changes += s"stale     ${doc.id}  ${doc.path}"
+        else
+          if body != doc.body then changes += s"changed   ${doc.id}  ${doc.path}"
+          parsed.get("title").filter(t => t.nonEmpty && t != doc.title).foreach { _ =>
+            changes += s"retitled  ${doc.id}  ${doc.path}"
+          }
+          parsed.get("status").filter(s => s.nonEmpty && s != doc.status).foreach { s =>
+            warnings += s"${doc.id}: frontmatter status '$s' is ignored (use 'okay doc close|archive')"
+          }
+          parsed.get("kind").filter(k => k.nonEmpty && k != doc.kind).foreach { k =>
+            warnings += s"${doc.id}: frontmatter kind '$k' is ignored"
+          }
     }
 
     // Markdown files that are not part of the history yet.
@@ -844,7 +868,8 @@ object Cli:
     else
       state.docs.values.filter(_.status != "archived").toVector.sortBy(_.id).foreach { doc =>
         val file = Journal.docFile(root, doc.path)
-        if Files.exists(file) then
+        if Files.exists(file) && isStale(file) then writeDoc(root, doc)
+        else if Files.exists(file) then
           val parsed = Markdown.parse(readText(file))
           val body = Markdown.cleanBody(parsed.body)
           val title = parsed.get("title").filter(_.nonEmpty)
@@ -878,6 +903,7 @@ object Cli:
           checkedAppend(root, p, "doc.put", data)
           writeDoc(root, loadState(root).docs(id))
       }
+      if stale.nonEmpty then Git.clearStaleViews(root)
       pending
 
   private def cmdWatch(p: Parsed, cwd: Path): Unit =
@@ -1359,6 +1385,7 @@ object Cli:
       |  snapshot clear
       |  schema [--write]                      print or write the journal JSON Schema
       |  history merge <journal|project> [--dry-run]  combine a forked history
+      |  merge-driver journal|view %O %A %B %P        git merge driver (set up by install)
       |  watch [--interval MS] [--once]         import markdown edits as they happen
       |  version                                print the version
       |  help                                   this text

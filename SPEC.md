@@ -1,6 +1,6 @@
 # okay-project specification
 
-Status: **v0.12**, implemented by the `okay` CLI.
+Status: **v0.13**, implemented by the `okay` CLI.
 Language: Scala 3, compiled to Scala Native.
 
 ## 1. The idea
@@ -124,6 +124,28 @@ duplicates are dropped, and `seq`/`prev` are rebuilt. The merged history must
 fold, otherwise nothing is written. The old journal is copied to
 `journal.jsonl.bak-<ts>`, the snapshot cache is cleared, and a note records the
 merge.
+
+**Merging in git.** Two branches that both appended to the journal would
+conflict in a text merge and break the chain, so `okay install` writes
+`<dir>/.gitattributes` (committed):
+
+```
+journal.jsonl merge=okay-journal
+snapshot.json merge=okay-view
+*.md merge=okay-view
+```
+
+and defines both drivers in the clone's git config
+(`okay merge-driver journal|view %O %A %B %P`; a clone without them falls back
+to git's text merge). The journal driver applies the rules above to ours and
+theirs (no backup and no note: the merge commit is the record) and fails, so
+git reports a conflict, when the result does not fold. The view driver keeps
+our side and, for a markdown document, lists it in `<git dir>/okay-stale-views`;
+the next `doc sync` (also run by the Stop hook) renders listed documents from
+the merged history instead of importing them, reports them as `stale` under
+`--check`, and then clears the list. The snapshot cache needs nothing: it is
+ignored when it does not match the journal. The same applies to rebase,
+cherry-pick and stash.
 
 ## 5. Event catalog (v0.11)
 
@@ -429,6 +451,7 @@ okay snapshot clear
 okay schema [--write]
 
 okay history merge <journal|project> [--dry-run]
+okay merge-driver journal|view %O %A %B %P         (called by git; set up by install)
 okay watch [--interval MS] [--once]
 
 okay install [--root DIR] [--launcher] [--bin PATH] [--global] [--legacy-dir] [--plugins] [--log-prompts] [--no-hooks] [--no-mcp]
@@ -491,6 +514,9 @@ journal read-only and do not append.
   `okay` is on PATH; otherwise it fetches the binary and installs it
   project-locally (launcher mode); `install.sh --global` installs the binary
   globally first.
+- **Merge drivers.** Every install writes `<dir>/.gitattributes` and, in a
+  git repo, the `okay-journal`/`okay-view` drivers in `.git/config` (§4,
+  Merging in git), calling `okay` or the launcher.
 - **Skills.** `okay-project` and `okay-context` are embedded in the binary
   (`Skills.scala`, generated from `skills/` by `scripts/embed-skills.sh`), so
   they always match the binary that installs them.
